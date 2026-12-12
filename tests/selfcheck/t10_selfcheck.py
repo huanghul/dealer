@@ -111,7 +111,7 @@ def main():
     widget.close()
 
     window = MainWindow(context)
-    check("主窗口含文件管理页签", window.tabs.count() == 3)
+    check("主窗口含文件管理页签", window.tabs.indexOf(window.file_view) >= 0)
     window.tabs.setCurrentWidget(window.file_view)
     check("切换到文件管理页有数据", window.file_view.row_count() >= 3)
     window.close()

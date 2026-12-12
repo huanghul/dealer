@@ -1,6 +1,6 @@
 # "浙历"——日程管理工具需求规格说明书
 
-- 版本：v0.4.15（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
+- 版本：v0.4.16（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
 - 日期：2026-12-12
 - 依据：check.md 协作约定；需求澄清对话记录；v0.4 审查修订
 
@@ -303,6 +303,19 @@
   - TC-15.1：在干净 Win11 虚拟机上双击 exe，无需安装 Python 即可启动，首次启动
     生成数据目录与默认配置。
   - TC-15.2：勾选开机自启并重启系统，Then 系统登录后程序自动启动并最小化到托盘。
+- FR-15.1 实现细则（v0.4.16）：
+  - 打包：PyInstaller 4.10（最后官方支持 Win7 的版本）单文件、无控制台窗口；
+    配置 `zheli.spec` 纳入版本管理，构建命令
+    `python -m PyInstaller --noconfirm --clean zheli.spec`，产物 `dist/ZheLi.exe`。
+  - 启动参数：`--minimized` 启动后不显示主窗口，仅驻留系统托盘（提醒继续生效）；
+    `--self-test` 只执行启动装配（配置、数据目录、数据库）后退出，成功 0、失败 2，
+    不弹窗，用于打包冒烟与首次运行校验。
+  - 开机自启：写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，值名 `ZheLi`，
+    数据为 `"<exe 路径>" --minimized`（开发态为 `"<python>" -m app.main --minimized`）；
+    只影响当前用户，运行时不需要管理员权限。
+  - 命令形态按 `sys.frozen` 自动切换（打包态用 exe 本体）；写入/删除失败返回
+    `Err('AUTOSTART_FAILED')`，设置页勾选自动回退并提示原因，不静默失败。
+  - 设置页新增「启动」页签承载该开关，并显示当前登记命令。
 
 ### FR-16 台账汇总
 - 用户可选范围：一周（周一~周日）/ 一月 / 自定义起止日期，汇总范围内所有台账。
@@ -471,6 +484,7 @@ CREATE TABLE reminder_log (
 | LedgerSummaryService | list_summaries | `list_summaries() -> list[dict]` | 按生成时间倒序 |
 | LLMClient | test_connection | `test_connection() -> Result[model_name]` | 超时/HTTP/不可达/格式错误均透出原因 |
 | BackupService | run | `run(now?) -> Result[zip_path]`；`run_daily_if_due(now?)`；`set_backup_dir(path)`；`list_backups()` | 目录不可写→`Err('BACKUP_DIR_INVALID')`；打包失败→`Err('BACKUP_FAILED')` |
+| AutostartService | is_enabled | `is_enabled() -> bool`；`registered_command() -> Result[str]`；`enable()`/`disable()`/`set_enabled(bool)` | 读取失败→`Err('AUTOSTART_FAILED')` 且按未开启处理；写入/删除失败→`Err('AUTOSTART_FAILED')` |
 | AppConfig | get/set | `get(key); set(key, value)` | 外部配置文件读写 |
 
 ## 7. 错误处理与边界条件
@@ -502,6 +516,8 @@ pytest tests -q                       # 全量单元测试
 pytest tests/test_rules.py -q         # 规则引擎
 pytest tests/test_services.py -q
 python -m tests.selfcheck.run_all     # 全量自测（聚合各任务自测模块，全部 PASS 退出码才为 0）
+python -m PyInstaller --noconfirm --clean zheli.spec   # 打包单文件 exe（PyInstaller 4.10）
+dist\ZheLi.exe --self-test            # 打包产物冒烟（退出码 0 表示启动装配正常）
 ```
 
 ### 8.3 Definition of Done（每个任务）
@@ -588,6 +604,9 @@ v0.4.15（2026-12-12）：补充 FR-16.1 台账汇总细则（区间口径与校
 文件命名与不覆盖序号、汇总记录入库、无台账不落盘）与 FR-17.1 台账模板细则
 （小节定义、保存校验、改动即时生效）；§6 新增 update_template 与
 LedgerSummaryService 契约行；§9 任务编号与实际执行对齐（T-15 打包、T-16 模板与汇总）。
+v0.4.16（2026-12-12）：补充 FR-15.1 打包与开机自启细则（PyInstaller 4.10 单文件
+与 zheli.spec 入库、--minimized/--self-test 启动参数、HKCU Run 键登记与失败回退、
+设置页「启动」页签）；§6 新增 AutostartService 契约行；§8.2 补打包与冒烟命令。
 - NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
   结束提醒可改
 - NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖
@@ -595,7 +614,8 @@ LedgerSummaryService 契约行；§9 任务编号与实际执行对齐（T-15 �
 - NQ4："一周"= 周一~周日
 
 遗留技术风险（实现期验证，不阻塞规格）：
-- Win7 兼容：PyInstaller 固定为 4.10（最后官方支持 Win7 的版本，T-15 验证）；
+- Win7 兼容：PyInstaller 固定为 4.10（最后官方支持 Win7 的版本）；开发机已验证
+  可构建并运行（35.32MB），Win7 真机与干净机验收仍待目标环境复核；
   pip 固定为 24.0（Python 3.8 已 EOL，新版 pip 不再支持）
 - Win7 系统通知为托盘气泡（QSystemTrayIcon），Win10/11 为 toast，
   一套 API 覆盖两平台，T-09 验收

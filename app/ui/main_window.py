@@ -8,6 +8,7 @@ from PyQt5.QtWidgets import (
     QTabWidget,
 )
 
+from app.ui.file_view import FileView
 from app.ui.list_view import ListView
 from app.ui.month_view import MonthView
 from app.ui.reminder_ui import ExpiredRemindersDialog
@@ -27,12 +28,14 @@ class MainWindow(QMainWindow):
 
         self.month_view = MonthView(context)
         self.list_view = ListView(context)
+        self.file_view = FileView(context)
         self.canvas = self.month_view.canvas
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("mainTabs")
         self.tabs.addTab(self.month_view, "月视图")
         self.tabs.addTab(self.list_view, "列表视图")
+        self.tabs.addTab(self.file_view, "文件管理")
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self.setCentralWidget(self.tabs)
 
@@ -140,10 +143,13 @@ class MainWindow(QMainWindow):
             self.list_view.refresh()
         elif widget is self.month_view:
             self.month_view.refresh()
+        elif widget is self.file_view:
+            self.file_view.refresh()
 
     def refresh_all(self):
         self.month_view.refresh()
         self.list_view.refresh()
+        self.file_view.refresh()
 
     def refresh_calendar(self):
         return self.month_view.refresh()

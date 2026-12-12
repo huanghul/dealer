@@ -1,0 +1,433 @@
+# "浙历"——日程管理工具需求规格说明书
+
+- 版本：v0.3（需求定稿；仅台账模板初始内容待用户提供，不阻塞开发）
+- 日期：2026-12-12
+- 依据：check.md 协作约定；需求澄清对话记录
+- 状态标记：【待确认 NQx】= 开放问题，评审时定稿
+
+## 1. 项目概述
+
+### 1.1 定位
+银行内网使用的单机桌面日程管理工具"浙历"，为软件测试人员提供日程安排/管理、
+文件管理、台账统计与台账汇总（接入内网大模型）能力。所有数据本地存储，
+不联网（除内网 LLM API），无服务器部署。
+
+### 1.2 用户
+银行科技管理部软件测试人员，单用户即管理员，无角色权限体系。
+
+### 1.3 运行环境
+- Windows 7/10/11，x32 与 x64 均须支持（最低配置：Win7 x32、4GB 内存），中文界面
+- 技术栈（定稿，Q8）：Python 3.8 x32 + PyQt5 + SQLite + PyInstaller；
+  打包单一 x32 exe，凭 WOW64 兼容运行于 x64 系统，无需分包
+- LLM 接入：OpenAI 兼容 HTTP API，配置参考 DeepSeek 方式（base_url + api_key + model）
+
+### 1.4 术语
+| 术语 | 定义 |
+|---|---|
+| 单日日程 | 仅覆盖一个自然日的日程 |
+| 多日日程 | 覆盖连续多个自然日的单一实体，日历上渲染为跨格连续色带 |
+| 固定日程 | 每周固定工作日重复的日程，仅可设未来日期 |
+| 历史日程 | 结束日期 < 系统当前日期的日程（判定基准见 A4/A5） |
+| 台账 | 以文本文件保存的当日工作内容汇总，来源为 LLM 分析或手工录入 |
+| 颜色冲突 | 同一天两条日程存在相同颜色 |
+
+## 2. 范围
+
+### 2.1 本期做（MVP）
+单日/多日/固定每周工作日三类日程的增删改查；月视图日历渲染；列表视图筛选；
+提醒引擎；8 色管理与含义自定义；文件管理；LLM 配置；台账（LLM 生成 + 手动降级）；
+台账汇总（周/月/自定义区间，LLM 失败降级纯汇总）；台账模板（四种默认，用户可编辑）；
+数据备份；打包、开机自启。
+
+### 2.2 明确不做（Out of Scope）
+- 不做周视图、日视图、年视图（仅月视图）
+- 不做多人协作、共享、同步、导出到外部日历（如 Outlook/iCal）
+- 不做云存储、账号体系、登录鉴权
+- 不做日程颜色的新增/删除/改色值（固定 8 色，仅含义可自定义）
+- 不做 LLM 自动执行任何写操作（LLM 输出仅为台账文本，不反写日程/文件）
+- 不做自动备份（手动 + 每日首启自动，不含实时）
+- 不做错过提醒的补发
+- 不做历史日期的提醒（任何形式）
+- 不做移动端
+
+## 3. 功能需求
+
+每条 AC 均为可执行验收标准（Given/When/Then），对应测试用例编号 TC-FRxx-n。
+
+### FR-01 单日日程
+- FR-01.1 创建：选择一个日期，录入名称（必填，≤50 字）、事项（≤2000 字）、
+  颜色（8 选 N，N≥1）、提醒（开关；开启后选当日某时刻，精确到分钟）。
+- FR-01.2 历史日期可创建，但提醒开关强制禁用。
+- FR-01.3 编辑：未来日程全字段可改；历史日程仅可改名称/事项/颜色，提醒字段禁用。
+- FR-01.4 删除：任意单日日程可删除，删除前二次确认。
+- AC（FR-01）：
+  - TC-01.1：Given 月视图，When 点击今天并填写完整表单保存，Then 日历该日下方
+    出现所选颜色色点，列表视图可见该日程。
+  - TC-01.2：Given 选择昨天，When 打开新建表单，Then 提醒开关呈禁用态且置灰。
+  - TC-01.3：Given 名称留空，When 保存，Then 提示"名称必填"，不落库。
+  - TC-01.4：Given 一条历史日程，When 打开编辑，Then 提醒时刻字段禁用，
+    修改名称后保存成功。
+  - TC-01.5：When 删除某日程并确认，Then 该日程从月视图、列表视图、数据库中消失
+    （查询记录数为 0）。
+
+### FR-02 多日日程
+- FR-02.1 创建：选择起止日期（end ≥ start），其余字段同 FR-01.1；提醒开启后
+  分别设置开始提醒时刻（仅能属于起始日）与结束提醒时刻（仅能属于结束日），
+  精确到分钟，共提醒 2 次（开始日一次 + 结束日一次，中间不提醒）。
+- FR-02.2 渲染：月视图日期下方呈现跨格连续色带；多颜色时多条细色带叠加。
+- FR-02.3 编辑/删除：规则同 FR-01.3/01.4；跨月多日日程在两个月视图中均渲染。
+  跨"过去→未来"的多日日程（NQ1 定稿）：名称/事项/颜色可改；开始提醒（属过去）
+  不可改；结束提醒（属未来）可改。
+- AC（FR-02）：
+  - TC-02.1：Given 起始 2026-12-10、结束 2026-12-15 的日程，When 保存，
+    Then 12 月视图中 10~15 日下方出现连续色带。
+  - TC-02.2：When 尝试将开始提醒时刻设为非起始日日期，Then 表单校验拒绝
+    （提交按钮禁用或校验报错）。
+  - TC-02.3：Given end < start，When 保存，Then 校验报错"结束日期不能早于开始日期"。
+
+### FR-03 固定每周工作日日程
+- FR-03.1 创建：仅可选未来日期（生效起始日 ≥ 明天）；选择星期几（如周一）；
+  提醒默认开启，设置时刻精确到分钟。
+- FR-03.2 重复：每周一个工作日；生效起始日（必填，≥明天）+ 结束日（可选，
+  默认永续，可修改）；每周该日仅提醒一次（Q1 定稿）。
+- FR-03.3 编辑：可改名称/事项/颜色；未来可改生效日期与提醒时刻；
+  修改范围二选一：仅本次（如下次周一改到周二，仅那一次生效，其余周次不变）/
+  所有未来（以后所有出现次数均变更）。
+- FR-03.4 删除：可删除，范围二选一：仅本次 / 所有未来。
+- AC（FR-03）：
+  - TC-03.1：When 生效起始日选今天或过去，Then 日期选择器禁用该日期。
+  - TC-03.2：Given 生效起始日为下周一的固定日程，When 切换到下月月视图，
+    Then 对应每周一均显示该日程色点。
+  - TC-03.3：Given 该日程，When 选择"仅本次"修改日期，Then 仅所选那一次变化，
+    其余周次不变（数据库仅新增例外记录）。
+  - TC-03.4：When 选择"所有未来"删除，Then 自今天起所有出现次数全部消失
+    （数据库记录删除）。
+
+### FR-04 月视图日历
+- FR-04.1 仅提供月视图；今天高亮；可前后翻月、回到今天。
+- FR-04.2 每个日期格下方提供圆点折叠按钮，点击展开该日全部日程，按时间从上到下排序。
+- FR-04.3 一条日程的多颜色以多色点呈现；颜色冲突（同日两条日程同色）仅弱提示
+  【待确认 Q3】。
+- AC（FR-04）：
+  - TC-04.1：Given 某日 3 条日程（09:00、13:30、18:00），When 点击该日圆点，
+    Then 依时间顺序列出 3 条。
+  - TC-04.2：Given 两条同色日程在同一天，When 渲染月视图，Then 显示冲突角标，
+    程序不弹阻断性对话框。
+
+### FR-05 列表视图与筛选
+- 提供日程列表视图，支持按关键词（匹配名称/事项）与按颜色筛选，二者可组合。
+- AC（FR-05）：
+  - TC-05.1：Given 10 条日程其中 3 条名称含"回归"，When 输入"回归"，Then 列表仅
+    显示 3 条。
+  - TC-05.2：When 同时选颜色=红色+关键词"回归"，Then 结果为交集。
+
+### FR-06 冲突检测
+- 同一天同一时刻存在两条及以上日程时（比较提醒时刻，三类日程两两检测），保存时
+  弹出冲突提示，用户确认后仍可保存。
+- AC（FR-06）：
+  - TC-06.1：Given 某日已有 10:00 提醒的日程 A，When 新建同日同 10:00 的日程 B，
+    Then 弹出"日程冲突"提示；点击继续后两条均保存成功。
+  - TC-06.2：固定工作日与单日之间同样触发 TC-06.1 的检测。
+
+### FR-07 提醒引擎
+- 常驻后台调度，分钟级扫描提醒队列；到点触发 Windows 系统通知（屏幕右下角
+  弹框）+ 应用内弹窗，无提示音（Q4 定稿）。
+- 历史提醒一律不触发；错过的提醒不补发，启动时提示"已过期 N 条"。
+- 窗口关闭时最小化到系统托盘，保证常驻。
+- AC（FR-07）：
+  - TC-07.1：Given 一条 1 分钟后提醒的日程，When 到点，Then 60 秒内收到系统通知，
+    提醒时刻与设置值误差 ≤ 5 秒。
+  - TC-07.2：Given 程序未运行期间错过的提醒，When 启动程序，Then 不弹迟到提醒，
+    列表显示"已过期"标记。
+
+### FR-08 颜色管理
+- 固定 8 个颜色，色值不可增删改；用户可为每色自定义含义文本（≤20 字，默认空）。
+- 含义在表单选色时以 tooltip 展示。
+- AC（FR-08）：
+  - TC-08.1：When 打开颜色设置页，Then 显示 8 个固定色块；无"新增颜色"入口。
+  - TC-08.2：When 修改红色含义为"版本发布"并保存，Then 新建日程选色时红色
+    tooltip 显示"版本发布"。
+
+### FR-09 日程设置规则（汇总）
+| 规则 | 内容 |
+|---|---|
+| 日期范围 | 所有日期可录（含历史）；历史不可开/改提醒 |
+| 冲突 | 提示但不阻止（FR-06） |
+| 视图 | 仅月视图（FR-04）+ 列表视图（FR-05） |
+| 历史判定 | 结束日期 < 系统当前日期（A4/A5） |
+
+### FR-10 文件管理
+- 用户选择日期、输入目录名，上传一个或多个文件；工具按"日期/目录名"组织存储。
+- 支持查看某日文件列表、打开对应本地目录。
+- 约束：类型不限、单文件 ≤200MB；同日同名目录合并；同名文件自动加序号。
+- AC（FR-10）：
+  - TC-10.1：When 在 2026-12-12 上传 a.txt 到目录"版本验证"，Then 磁盘生成
+    <数据目录>/files/2026-12-12/版本验证/a.txt，且列表可见。
+  - TC-10.2：When 上传 201MB 文件，Then 报错"超出大小限制"，不落盘。
+  - TC-10.3：When 同日再次上传到目录"版本验证"，Then 文件进入同一目录，列表合并展示。
+
+### FR-11 大模型配置
+- 配置页字段：API Base URL、API Key、模型名称、超时（默认 30s）、最大 tokens。
+- 提供"测试连接"按钮，返回成功/失败及原因。
+- 配置持久化到本地外部配置文件；API Key 不得写入仓库、日志与规格文档。
+- AC（FR-11）：
+  - TC-11.1：When 填入正确内网地址并点测试，Then 显示"连接成功"及模型名。
+  - TC-11.2：When 地址错误，Then 显示失败与超时/HTTP 错误原因，界面不崩溃。
+  - TC-11.3：When 保存配置，Then 配置文件含密钥字段，且该文件路径在 .gitignore 内。
+
+### FR-12 台账（LLM 生成）
+- 用户选择日期，工具取当日上传的全部文件【待确认 Q6】调用 LLM 分析，
+  将结果保存为当日台账（文本文件，UTF-8）。
+- 生成时选择一个台账模板（四选一，见 FR-17），prompt 内置
+  "仅整理已有内容，不得虚构、不得新增结论"约束。
+- 每天最多一条台账、不分类；分析当日全部文件；重新生成=覆盖（Q6 定稿）。
+- AC（FR-12）：
+  - TC-12.1：Given 当日已上传文件若干，When 点击"生成台账"，Then 生成当日台账文本，
+    四类计数与文件实际内容一致（人工核对样例）。
+  - TC-12.2：When LLM 返回内容与固定结构不符，Then 解析失败并报错，不生成残缺台账。
+
+### FR-13 台账（手动与降级）
+- LLM 未配置或调用失败时，用户可手动新增、编辑、查看台账。
+- 降级入口与 LLM 入口一致，失败时提示改用手动。
+- AC（FR-13）：
+  - TC-13.1：When 在未配置 LLM 时打开台账页，Then 显示手动编辑入口，无报错。
+  - TC-13.2：When 手动新增当日台账并保存，Then 列表出现该台账，可再次编辑。
+
+### FR-14 数据备份
+- 备份内容：数据库 + 上传文件 + 台账，zip 打包，文件名含时间戳。
+- 备份目录默认 <数据目录>/backup，用户可在设置中修改。
+- 触发：手动按钮 + 每日首次启动自动【待确认 Q10】。
+- AC（FR-14）：
+  - TC-14.1：When 点击立即备份，Then 备份目录出现 zip，解压后包含 db 文件与 files 目录。
+  - TC-14.2：When 在设置中修改备份目录为合法路径，Then 下次备份落在新目录。
+
+### FR-15 客户端集成
+- 打包为单 exe（PyInstaller）；首次运行创建数据目录与外部配置。
+- 开机自启（当前用户注册表，运行时不需要管理员权限【待确认 Q9】）；
+  安装包级别请求管理员权限。
+- AC（FR-15）：
+  - TC-15.1：在干净 Win11 虚拟机上双击 exe，无需安装 Python 即可启动，首次启动
+    生成数据目录与默认配置。
+  - TC-15.2：勾选开机自启并重启系统，Then 系统登录后程序自动启动并最小化到托盘。
+
+### FR-16 台账汇总
+- 用户可选范围：一周（周一~周日）/ 一月 / 自定义起止日期，汇总范围内所有台账
+  （NQ4 定稿：一周 = 周一~周日）。
+- LLM 已配置且调用成功：由 LLM 输出汇总分析（沿用"仅整理不新增"约束）。
+- LLM 未配置或调用失败：仅输出汇总文本，内部按日期先后区分各日台账内容。
+- 汇总结果保存为文本文件（UTF-8），按时间范围命名保存，可反复生成、互不覆盖
+  （NQ2 定稿）。
+- AC（FR-16）：
+  - TC-16.1：Given 12-01~12-07 各有一条台账，When 选择"一周"汇总，
+    Then 输出文本按日期先后排列 7 段内容。
+  - TC-16.2：Given LLM 不可用，When 汇总，Then 仍生成纯文本汇总，无报错阻断。
+  - TC-16.3：Given 范围内无任何台账，When 汇总，Then 提示"范围内无台账"，
+    不生成空文件。
+
+### FR-17 台账模板
+- 内置 4 种默认模板：测试执行人员 / 测试经理 / 测试组长 / 主管；
+  用户可编辑模板内容并持久化；初始内容待用户提供后内置，开发期以占位结构先行
+  （NQ3 定稿：内容暂缓，不阻塞开发）。
+- 生成台账（FR-12）时须选择一个模板；手动新增台账（FR-13）默认预填所选模板结构。
+- AC（FR-17）：
+  - TC-17.1：When 打开模板页，Then 显示 4 个模板，均可编辑保存，重启后保留修改。
+  - TC-17.2：When 用"测试经理"模板生成台账，Then 输出结构与该模板定义一致。
+
+## 4. 非功能需求（NFR）
+
+| 编号 | 需求 | 验收方式 |
+|---|---|---|
+| NFR-01 | 冷启动 ≤3s，热启动 ≤1s（Win7 x32 4GB 最低配机） | 手动计时 3 次取均值 |
+| NFR-02 | 常驻内存 ≤200MB | 任务管理器观察 30 分钟 |
+| NFR-03 | 1 万条日程下列表加载 ≤2s、月视图切换 ≤1s | 预置数据脚本压测 |
+| NFR-04 | 提醒触发延迟 ≤5s | TC-07.1 |
+| NFR-05 | 安装包 ≤60MB | 文件属性 |
+| NFR-06 | 除内网 LLM API 外无任何网络请求 | 抓包/防火墙验证 |
+| NFR-07 | 界面中文、轻量简洁美观（8 色体系统一视觉） | 评审 |
+| NFR-08 | 异常退出不丢数据（SQLite WAL + 写事务） | 强杀进程后重启校验数据完整 |
+| NFR-09 | 所有参数外部配置（路径/LLM/备份目录），改配置无需重新打包 | 修改配置文件验证生效 |
+
+## 5. 数据模型（SQLite）
+
+```sql
+CREATE TABLE schedule (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  type TEXT NOT NULL CHECK(type IN ('single','multi','weekly')),
+  name TEXT NOT NULL,
+  content TEXT DEFAULT '',
+  start_date TEXT NOT NULL,          -- YYYY-MM-DD
+  end_date TEXT NOT NULL,            -- single: =start_date; weekly: 生效起始日
+  end_of_repeat TEXT,                -- weekly 可选结束日，NULL=永续
+  weekday INTEGER,                   -- weekly: 1=周一...7=周日
+  reminder_enabled INTEGER NOT NULL DEFAULT 0,
+  remind_start TEXT,                 -- 单日: 唯一提醒; 多日/weekly: 开始提醒 'YYYY-MM-DD HH:MM'
+  remind_end TEXT,                   -- 多日: 结束提醒; 单日/weekly: NULL
+  created_at TEXT, created_by TEXT,
+  updated_at TEXT
+);
+
+CREATE TABLE schedule_color (
+  schedule_id INTEGER NOT NULL REFERENCES schedule(id) ON DELETE CASCADE,
+  color_id INTEGER NOT NULL REFERENCES color(id),
+  PRIMARY KEY (schedule_id, color_id)
+);
+
+CREATE TABLE color (
+  id INTEGER PRIMARY KEY,           -- 1..8 固定
+  hex_value TEXT NOT NULL,           -- 固定色值
+  meaning TEXT DEFAULT ''            -- 用户自定义含义
+);
+
+CREATE TABLE schedule_exception (    -- weekly 的"仅本次"修改/删除
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  schedule_id INTEGER NOT NULL REFERENCES schedule(id) ON DELETE CASCADE,
+  occur_date TEXT NOT NULL,         -- 被覆盖的那一次日期
+  action TEXT NOT NULL CHECK(action IN ('modify','delete')),
+  patch_json TEXT                    -- modify 时的新值
+);
+
+CREATE TABLE file_record (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  upload_date TEXT NOT NULL,
+  dir_name TEXT NOT NULL,
+  original_name TEXT NOT NULL,
+  stored_path TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  uploaded_at TEXT NOT NULL
+);
+
+CREATE TABLE ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ledger_date TEXT NOT NULL UNIQUE,  -- 每天最多一条
+  file_path TEXT NOT NULL,            -- 台账文本文件路径
+  source TEXT NOT NULL CHECK(source IN ('llm','manual')),
+  template_id INTEGER REFERENCES ledger_template(id),
+  generated_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE ledger_template (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,        -- 测试执行人员/测试经理/测试组长/主管
+  content TEXT NOT NULL,            -- 模板文本，用户可改
+  is_builtin INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE ledger_summary (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  range_start TEXT NOT NULL,
+  range_end TEXT NOT NULL,
+  file_path TEXT NOT NULL,           -- 汇总文本文件路径
+  source TEXT NOT NULL CHECK(source IN ('llm','manual')),
+  generated_at TEXT NOT NULL
+);
+
+CREATE TABLE reminder_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  schedule_id INTEGER NOT NULL,
+  remind_at TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('pending','fired','expired')),
+  fired_at TEXT
+);
+```
+
+## 6. API 契约（内部服务层，桌面进程内调用）
+
+| 服务 | 方法 | 签名 | 返回/异常 |
+|---|---|---|---|
+| ScheduleService | create | `create(in: ScheduleIn) -> Result[Schedule]` | 校验失败返回 `Err(field, msg)`；冲突时附带 conflicts 列表但允许提交 |
+| ScheduleService | update | `update(id, patch: SchedulePatch, scope: 'once'\|'all_future') -> Result` | 历史日程改提醒 → `Err('REMINDER_IMMUTABLE')` |
+| ScheduleService | delete | `delete(id, scope) -> Result` | — |
+| ScheduleService | list | `list(filter: {keyword?, color_ids?, month?}) -> list[ScheduleView]` | — |
+| ConflictChecker | check | `check(schedule) -> list[Conflict]` | 比较提醒时刻，跨类型 |
+| ReminderEngine | start/stop | `start(); stop()` | 到点回调 `on_due(schedule, remind_at)` |
+| FileService | upload | `upload(date, dir_name, paths: list[str]) -> Result[list[FileRecord]]` | 超限→`Err('FILE_TOO_LARGE')` |
+| FileService | list_by_date | `list_by_date(date) -> list[FileRecord]` | — |
+| LedgerService | generate_llm | `generate_llm(date) -> Result[Ledger]` | LLM 失败→`Err('LLM_UNAVAILABLE')`，前端引导降级 |
+| LedgerService | save_manual | `save_manual(date, content) -> Result[Ledger]` | — |
+| LLMConfig | test | `test(cfg) -> Result[model_name]` | 超时/HTTP 错误透出原因 |
+| BackupService | run | `run() -> Result[zip_path]` | IO 错误透出 |
+| AppConfig | get/set | `get(key); set(key, value)` | 外部配置文件读写 |
+
+## 7. 错误处理与边界条件
+
+| 场景 | 处理 |
+|---|---|
+| LLM 超时/断连/返回格式不符 | 明确报错（含原因），引导降级手动台账；不生成残缺文件 |
+| 提醒时刻落在过去 | 表单禁用；导入/异常数据兜底标记 expired |
+| 文件被外部删除/移动 | 启动完整性校验（sha256 比对），差异在通知中心列出 |
+| 备份目录不可写 | 报错并提示更换目录，不静默失败 |
+| 数据库文件损坏 | 启动检测，提示从最近备份恢复 |
+| 多日日程 end<start / weekly 选过去日期 | 前后端双重校验拒绝 |
+| 名称超长/空、颜色未选 | 表单校验，定位到字段 |
+| 跨零点创建当天提醒（时刻已过） | 提示"时刻已过，是否仍保存（不提醒）" |
+
+## 8. 测试与 Definition of Done
+
+### 8.1 测试策略
+- 单元测试（pytest）：服务层全部方法、规则引擎（历史判定/冲突/重复展开）
+- 手动验收：GUI 交互类 TC（按第 3 节逐条执行并留截图记录于 docs/acceptance/）
+
+### 8.2 测试命令
+```
+pytest tests -q                 # 全量单元测试
+pytest tests/test_rules.py -q   # 规则引擎
+pytest tests/test_services.py -q
+```
+
+### 8.3 Definition of Done（每个任务）
+1. 代码 + 单元测试通过（pytest 全绿）
+2. 对应 TC 手动执行通过并留痕
+3. SPEC.md 如有变更同步更新
+4. 单任务单提交，提交信息 `[T-xx] 简述`
+5. 合并前在 feature 分支完成 1~4
+
+## 9. 任务拆解
+
+| 任务 | 内容 | 依赖 | 预估会话 |
+|---|---|---|---|
+| T-00 | 仓库初始化：git init、.gitignore、check.md、SPEC.md 首次提交 | — | 0.5 |
+| T-01 | 技术底座：GUI 骨架、外部配置加载、SQLite 建表迁移 | T-00 | 1 |
+| T-02 | 颜色模块 + 设置页（含含义自定义） | T-01 | 1 |
+| T-03 | 单日日程 CRUD（服务层 + 表单） | T-02 | 1 |
+| T-04 | 多日日程 CRUD + 连续色带渲染 | T-03 | 1 |
+| T-05 | 固定每周工作日 CRUD + 例外机制（仅本次/所有未来） | T-04 | 1 |
+| T-06 | 月视图完整交互（圆点折叠、翻月、今天高亮） | T-04 | 1 |
+| T-07 | 列表视图 + 关键词/颜色筛选 | T-06 | 1 |
+| T-08 | 规则引擎：历史判定、冲突检测、提醒可变性校验 | T-03 | 1 |
+| T-09 | 提醒引擎 + 托盘常驻 + 过期处理 | T-08 | 1 |
+| T-10 | 文件管理（上传/组织/列表/打开目录） | T-01 | 1 |
+| T-11 | LLM 配置页 + 连接测试 | T-01 | 0.5 |
+| T-12 | 台账 LLM 生成（prompt 模板 + 解析） | T-10, T-11 | 1 |
+| T-13 | 台账手动管理 + 降级路径 | T-12 | 0.5 |
+| T-14 | 数据备份 | T-10 | 0.5 |
+| T-16 | 台账模板（4 种默认）+ 台账汇总（周/月/自定义 + 降级） | T-13 | 1 |
+| T-15 | 打包单 exe、开机自启、干净机验收 | 全部 | 1 |
+
+## 10. Git 分支与回滚策略
+- main 受保护，只接受 merge；开发分支 `feature/T-xx-简述`
+- 合并条件：该任务 DoD 全部满足
+- 回滚：优先 `git revert <merge>`；紧急 reset 须在提交信息记录原因
+- 里程碑打 tag：v0.1-mvp
+
+## 11. 敏感信息约定
+- LLM API Key、任何凭据不入库：存于数据目录的外部配置文件（如 config.local.json），
+  该目录路径列入 .gitignore
+- 文档示例一律占位符（YOUR_API_KEY）
+- 日志脱敏：不打印完整密钥
+
+## 12. 已决事项与遗留项
+Q1~Q10、NQ1~NQ4 已全部定稿（见 2026-12-12 对话记录）。
+- NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
+  结束提醒可改
+- NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖
+- NQ3：四种模板初始内容由用户后续提供（不阻塞开发，开发期用占位结构）
+- NQ4："一周"= 周一~周日
+
+遗留技术风险（实现期验证，不阻塞规格）：
+- Win7 兼容：PyInstaller 固定为 4.10（最后官方支持 Win7 的版本，T-15 验证）；
+  pip 固定为 24.0（Python 3.8 已 EOL，新版 pip 不再支持）
+- Win7 系统通知为托盘气泡（QSystemTrayIcon），Win10/11 为 toast，
+  一套 API 覆盖两平台，T-09 验收

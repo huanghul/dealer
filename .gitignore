@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv32/
+*.db
+config.local.json
+backup/
+build/
+dist/
+*.spec
+.pytest_cache/

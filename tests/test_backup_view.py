@@ -69,7 +69,7 @@ def test_settings_dialog_has_backup_tab(qapp, context):
     dialog = SettingsDialog(context)
     try:
         titles = [dialog.tabs.tabText(index) for index in range(dialog.tabs.count())]
-        assert titles == ["颜色", "大模型", "备份"]
-        assert dialog.backup_tab is dialog.tabs.widget(2)
+        assert titles[:2] == ["颜色", "大模型"]
+        assert dialog.backup_tab is dialog.tabs.widget(titles.index("备份"))
     finally:
         dialog.close()

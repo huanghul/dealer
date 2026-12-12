@@ -3,6 +3,7 @@
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QAction, QLabel, QMainWindow, QMessageBox
 
+from app.ui.schedule_form_dialog import ScheduleFormDialog
 from app.ui.settings_dialog import SettingsDialog
 
 WINDOW_TITLE = "浙历"
@@ -27,6 +28,12 @@ class MainWindow(QMainWindow):
 
     def _build_menus(self):
         file_menu = self.menuBar().addMenu("文件(&F)")
+        new_action = QAction("新建日程(&N)...", self)
+        new_action.setObjectName("newScheduleAction")
+        new_action.setShortcut("Ctrl+N")
+        new_action.triggered.connect(self.open_schedule_form)
+        file_menu.addAction(new_action)
+        file_menu.addSeparator()
         quit_action = QAction("退出(&Q)", self)
         quit_action.setShortcut("Ctrl+Q")
         quit_action.triggered.connect(self.close)
@@ -42,6 +49,19 @@ class MainWindow(QMainWindow):
         about_action = QAction("关于(&A)", self)
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
+
+    def open_schedule_form(self, schedule_id=None, default_date=None):
+        dialog = ScheduleFormDialog(
+            self.context, schedule_id=schedule_id, default_date=default_date, parent=self
+        )
+        dialog.exec_()
+        if dialog.saved_schedule is not None:
+            self.statusBar().showMessage(
+                "已保存日程：%s" % dialog.saved_schedule.name, 5000
+            )
+        elif dialog.deleted:
+            self.statusBar().showMessage("日程已删除", 5000)
+        return dialog
 
     def open_settings(self):
         dialog = SettingsDialog(self.context, self)

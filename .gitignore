@@ -1,6 +1,8 @@
 __pycache__/
 *.pyc
 .venv32/
+debug.log
+.screenshots/
 *.db
 config.local.json
 backup/

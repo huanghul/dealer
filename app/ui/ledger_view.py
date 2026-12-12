@@ -45,6 +45,10 @@ class LedgerView(QWidget):
         self.manual_button.setObjectName("manualLedgerButton")
         self.manual_button.clicked.connect(self.start_manual)
 
+        self.summary_button = QPushButton("台账汇总")
+        self.summary_button.setObjectName("summaryLedgerButton")
+        self.summary_button.clicked.connect(self.open_summary)
+
         self.save_manual_button = QPushButton("保存台账")
         self.save_manual_button.setObjectName("saveManualLedgerButton")
         self.save_manual_button.clicked.connect(self.save_manual)
@@ -66,6 +70,7 @@ class LedgerView(QWidget):
         header.addWidget(self.template_combo, 1)
         header.addWidget(self.generate_button)
         header.addWidget(self.manual_button)
+        header.addWidget(self.summary_button)
         header.addWidget(self.save_manual_button)
         header.addWidget(self.cancel_manual_button)
         header.addWidget(self.reload_button)
@@ -97,6 +102,7 @@ class LedgerView(QWidget):
 
     def reload(self):
         self._set_manual_mode(False)
+        self._sync_templates()
         ledger = self._service.get(self.selected_date())
         if ledger is None:
             self.preview.setPlainText("")
@@ -108,6 +114,24 @@ class LedgerView(QWidget):
             "来源：%s，最近更新：%s" % (source_text, ledger.updated_at)
         )
         return ledger
+
+    def _sync_templates(self):
+        current = self.template_combo.currentData()
+        self.template_combo.blockSignals(True)
+        self.template_combo.clear()
+        for template in self._service.list_templates():
+            self.template_combo.addItem(template.name, template.id)
+        self.template_combo.blockSignals(False)
+        index = self.template_combo.findData(current)
+        if index >= 0:
+            self.template_combo.setCurrentIndex(index)
+
+    def open_summary(self):
+        from app.ui.ledger_summary_dialog import LedgerSummaryDialog
+
+        dialog = LedgerSummaryDialog(self._context, self)
+        dialog.exec_()
+        return dialog
 
     # ---------- 生成 ----------
 

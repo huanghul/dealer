@@ -1,6 +1,6 @@
 # "浙历"——日程管理工具需求规格说明书
 
-- 版本：v0.4.14（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
+- 版本：v0.4.15（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
 - 日期：2026-12-12
 - 依据：check.md 协作约定；需求澄清对话记录；v0.4 审查修订
 
@@ -316,6 +316,17 @@
   - TC-16.2：Given LLM 不可用，When 汇总，Then 仍生成纯文本汇总，无报错阻断。
   - TC-16.3：Given 范围内无任何台账，When 汇总，Then 提示"范围内无台账"，
     不生成空文件。
+- FR-16.1 实现细则（v0.4.15）：
+  - 区间口径：一周 = 基准日所在周的周一~周日；一月 = 基准日所在自然月首末日；
+    自定义 = 用户填写的起止日，缺项或结束早于开始 → `Err('RANGE_INVALID')`；
+    基准日格式非法同样按 `RANGE_INVALID` 处理，不做静默兜底。
+  - 汇总只在有台账的日期成段，无台账的日期不输出空段落；段落按日期先后排列。
+  - LLM 分支：调用成功且返回非空文本即 `source='llm'`；未配置/调用失败/空返回
+    全部降级为纯文本（`source='manual'`），不改写、不虚构。
+  - 落盘：`<数据目录>/ledgers/summaries/汇总-{起始日}_{截止日}-{yyyyMMdd-HHmmss}.md`
+    （UTF-8）；同一秒内重复生成时自动追加 `-2`、`-3` 序号，保证互不覆盖。
+  - 落盘成功后在 `ledger_summary` 表记录范围、路径、来源与生成时间。
+  - 无台账时不写文件、不写库表，返回 `Err('NO_LEDGERS')`。
 
 ### FR-17 台账模板
 - 内置 4 种默认模板：测试执行人员 / 测试经理 / 测试组长 / 主管；
@@ -325,6 +336,13 @@
 - AC（FR-17）：
   - TC-17.1：When 打开模板页，Then 显示 4 个模板，均可编辑保存，重启后保留修改。
   - TC-17.2：When 用"测试经理"模板生成台账，Then 输出结构与该模板定义一致。
+- FR-17.1 实现细则（v0.4.15）：
+  - 模板正文以行首 `## 标题` 定义小节；四内置模板首次使用时自动写入数据库。
+  - 编辑保存：内容去首尾空白后为空、或没有任何 `##` 小节 → `Err('TEMPLATE_EMPTY')`；
+    模板 id 不存在 → `Err('TEMPLATE_NOT_FOUND')`；保存即更新 `updated_at`，
+    重启后保留（存于 `ledger_template` 表）。
+  - 模板改动即时影响：生成台账（FR-12）的小节标题集合、手动录入预填结构（FR-13）
+    均取自数据库中的当前模板内容。
 
 ## 4. 非功能需求（NFR）
 
@@ -447,6 +465,10 @@ CREATE TABLE reminder_log (
 | LedgerService | generate_llm | `generate_llm(date, template_id) -> Result[LedgerView]` | LLM 失败→`Err('LLM_*')`；结构不符→`Err('LEDGER_FORMAT_ERROR')`；无可解析内容→`Err('NO_PARSABLE_FILES')` |
 | LedgerService | list_templates | `list_templates() -> list[LedgerTemplate]`；`get_template(id)` | 首次调用自动内置四种模板 |
 | LedgerService | save_manual | `save_manual(date, content, template_id?) -> Result[LedgerView]`；`template_draft(date, template_id)` | 内容为空→`Err('CONTENT_REQUIRED')`；覆盖当日唯一记录 |
+| LedgerService | update_template | `update_template(template_id, content) -> Result[LedgerTemplate]` | 空内容或无 `##` 小节→`Err('TEMPLATE_EMPTY')`；模板不存在→`Err('TEMPLATE_NOT_FOUND')` |
+| LedgerSummaryService | resolve_range | `resolve_range(kind, anchor?, start?, end?) -> Result[(start, end)]` | 区间非法→`Err('RANGE_INVALID')` |
+| LedgerSummaryService | summarize | `summarize(kind, anchor?, start?, end?) -> Result[dict]` | 无台账→`Err('NO_LEDGERS')`；LLM 失败自动降级纯文本，不阻断 |
+| LedgerSummaryService | list_summaries | `list_summaries() -> list[dict]` | 按生成时间倒序 |
 | LLMClient | test_connection | `test_connection() -> Result[model_name]` | 超时/HTTP/不可达/格式错误均透出原因 |
 | BackupService | run | `run(now?) -> Result[zip_path]`；`run_daily_if_due(now?)`；`set_backup_dir(path)`；`list_backups()` | 目录不可写→`Err('BACKUP_DIR_INVALID')`；打包失败→`Err('BACKUP_FAILED')` |
 | AppConfig | get/set | `get(key); set(key, value)` | 外部配置文件读写 |
@@ -509,8 +531,8 @@ python -m tests.selfcheck.run_all     # 全量自测（聚合各任务自测模�
 | T-12 | 台账 LLM 生成（prompt 模板 + 解析） | T-10, T-11 | 1 |
 | T-13 | 台账手动管理 + 降级路径 | T-12 | 0.5 |
 | T-14 | 数据备份 | T-10 | 0.5 |
-| T-15 | 台账模板（4 种默认）+ 台账汇总（周/月/自定义 + 降级） | T-13 | 1 |
-| T-16 | 打包单 exe、开机自启、干净机验收 | 全部 | 1 |
+| T-15 | 打包单 exe、开机自启、干净机验收（依赖全部功能，故置于最后执行） | 全部 | 1 |
+| T-16 | 台账模板（4 种默认）+ 台账汇总（周/月/自定义 + 降级） | T-13 | 1 |
 
 ## 10. Git 分支与回滚策略
 - main 受保护，只接受 merge；开发分支 `feature/T-xx-简述`
@@ -562,6 +584,10 @@ v0.4.13（2026-12-12）：补充 FR-13.1 手动录入与降级细则（入口同
 空内容校验、覆盖当日唯一记录、失败提示引导手动）；save_manual 契约对齐。
 v0.4.14（2026-12-12）：补充 FR-14.1 备份细则（zip 结构与命名、SQLite 在线备份、
 目录可写校验、保留 30 份、每日首启判定）；BackupService 契约对齐。
+v0.4.15（2026-12-12）：补充 FR-16.1 台账汇总细则（区间口径与校验、降级规则、
+文件命名与不覆盖序号、汇总记录入库、无台账不落盘）与 FR-17.1 台账模板细则
+（小节定义、保存校验、改动即时生效）；§6 新增 update_template 与
+LedgerSummaryService 契约行；§9 任务编号与实际执行对齐（T-15 打包、T-16 模板与汇总）。
 - NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
   结束提醒可改
 - NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖

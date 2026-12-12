@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import (
 
 from app.services.backup_service import KEEP_BACKUPS, BackupService
 from app.services.color_service import MAX_MEANING_LENGTH, ColorService
+from app.services.ledger_service import LedgerService
 from app.services.llm_client import (
     DEFAULT_MAX_TOKENS,
     DEFAULT_TIMEOUT,
@@ -225,6 +226,82 @@ class LLMSettingsTab(QWidget):
         return result
 
 
+class TemplateSettingsTab(QWidget):
+    """台账模板编辑（FR-17）：四种模板均可改并持久化。"""
+
+    def __init__(self, context, parent=None):
+        super().__init__(parent)
+        self._service = LedgerService(context.conn, context.config)
+        self._build()
+        self.load()
+
+    def _build(self):
+        from PyQt5.QtWidgets import QComboBox, QPlainTextEdit
+
+        layout = QVBoxLayout(self)
+        tip = QLabel(
+            "台账模板用于生成与手动录入。小节以“## 标题”开头，每行一个小节；"
+            "保存后立即生效，重启保留。"
+        )
+        tip.setWordWrap(True)
+        layout.addWidget(tip)
+
+        row = QHBoxLayout()
+        self.template_combo = QComboBox()
+        self.template_combo.setObjectName("templateCombo")
+        self.template_combo.currentIndexChanged.connect(self._on_changed)
+        row.addWidget(QLabel("模板"))
+        row.addWidget(self.template_combo, 1)
+        layout.addLayout(row)
+
+        self.editor = QPlainTextEdit()
+        self.editor.setObjectName("templateEditor")
+        layout.addWidget(self.editor, 1)
+
+        footer = QHBoxLayout()
+        self.status_label = QLabel("")
+        self.status_label.setObjectName("templateStatusLabel")
+        self.save_button = QPushButton("保存模板")
+        self.save_button.setObjectName("saveTemplateButton")
+        self.save_button.clicked.connect(self.save)
+        footer.addWidget(self.status_label, 1)
+        footer.addWidget(self.save_button)
+        layout.addLayout(footer)
+
+    def load(self):
+        self._templates = self._service.list_templates()
+        current = self.current_template_id()
+        self.template_combo.blockSignals(True)
+        self.template_combo.clear()
+        for template in self._templates:
+            self.template_combo.addItem(template.name, template.id)
+        self.template_combo.blockSignals(False)
+        if current is not None:
+            index = self.template_combo.findData(current)
+            if index >= 0:
+                self.template_combo.setCurrentIndex(index)
+        self._on_changed()
+        return self._templates
+
+    def current_template_id(self):
+        return self.template_combo.currentData()
+
+    def _on_changed(self, *_args):
+        template = self._service.get_template(self.current_template_id())
+        self.editor.setPlainText(template.content if template else "")
+
+    def save(self):
+        result = self._service.update_template(
+            self.current_template_id(), self.editor.toPlainText()
+        )
+        if result.ok:
+            self.status_label.setText("已保存模板：%s" % result.value.name)
+            self.load()
+        else:
+            self.status_label.setText("保存失败：%s" % result.message)
+        return result
+
+
 class BackupSettingsTab(QWidget):
     """数据备份：备份目录、立即备份、最近备份信息（FR-14）。"""
 
@@ -318,12 +395,14 @@ class SettingsDialog(QDialog):
 
         self.color_tab = ColorSettingsTab(ColorService(context.conn), self)
         self.llm_tab = LLMSettingsTab(context.config, self)
+        self.template_tab = TemplateSettingsTab(context, self)
         self.backup_tab = BackupSettingsTab(context, self)
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("settingsTabs")
         self.tabs.addTab(self.color_tab, "颜色")
         self.tabs.addTab(self.llm_tab, "大模型")
+        self.tabs.addTab(self.template_tab, "台账模板")
         self.tabs.addTab(self.backup_tab, "备份")
 
         buttons = QDialogButtonBox(QDialogButtonBox.Close)

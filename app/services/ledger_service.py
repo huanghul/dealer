@@ -121,6 +121,23 @@ class LedgerService:
             return None
         return LedgerTemplate(id=row["id"], name=row["name"], content=row["content"])
 
+    def update_template(self, template_id, content):
+        """编辑模板正文（FR-17），空内容或缺少小节则拒绝。"""
+        text = (content or "").strip()
+        if not text:
+            return Err("TEMPLATE_EMPTY", "模板内容不能为空")
+        template = self.get_template(template_id)
+        if template is None:
+            return Err("TEMPLATE_NOT_FOUND", "台账模板不存在")
+        candidate = LedgerTemplate(id=template.id, name=template.name, content=text)
+        if not candidate.section_titles():
+            return Err("TEMPLATE_EMPTY", "模板至少需要一个以 ## 开头的小节")
+        self._conn.execute(
+            "UPDATE ledger_template SET content = ?, updated_at = ? WHERE id = ?",
+            (text, self._now(), template_id),
+        )
+        return Ok(candidate)
+
     # ---------- 查询 ----------
 
     def get(self, date_text):

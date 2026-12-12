@@ -138,7 +138,7 @@ def main():
 
     dialog = SettingsDialog(context)
     titles = [dialog.tabs.tabText(index) for index in range(dialog.tabs.count())]
-    check("设置对话框含备份页", titles == ["颜色", "大模型", "备份"], str(titles))
+    check("设置对话框含备份页", "备份" in titles, str(titles))
     dialog.close()
 
     context.close()

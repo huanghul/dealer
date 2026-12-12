@@ -8,6 +8,7 @@ from PyQt5.QtWidgets import QApplication, QMessageBox
 from app.bootstrap import bootstrap
 from app.config import ConfigError
 from app.db.database import DatabaseError
+from app.services.backup_service import BackupService
 from app.services.reminder_engine import ReminderEngine
 from app.services.schedule_service import ScheduleService
 from app.ui.main_window import MainWindow
@@ -40,6 +41,18 @@ def main(argv=None):
 
     expired = engine.start()
     window.show_expired_notice(expired)
+
+    backup = BackupService(context.conn, context.config, getattr(context.db, "path", None))
+    auto_backup = backup.run_daily_if_due()
+    if auto_backup is not None:
+        if auto_backup.ok:
+            window.statusBar().showMessage(
+                "已完成每日自动备份：%s" % auto_backup.value, 15000
+            )
+        else:
+            window.statusBar().showMessage(
+                "自动备份失败：%s" % auto_backup.message, 15000
+            )
 
     window.show()
     exit_code = app.exec_()

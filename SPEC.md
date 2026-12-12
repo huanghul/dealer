@@ -1,6 +1,6 @@
 # "浙历"——日程管理工具需求规格说明书
 
-- 版本：v0.4.13（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
+- 版本：v0.4.14（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
 - 日期：2026-12-12
 - 依据：check.md 协作约定；需求澄清对话记录；v0.4 审查修订
 
@@ -285,6 +285,15 @@
 - AC（FR-14）：
   - TC-14.1：When 点击立即备份，Then 备份目录出现 zip，解压后包含 db 文件与 files 目录。
   - TC-14.2：When 在设置中修改备份目录为合法路径，Then 下次备份落在新目录。
+- FR-14.1 实现细则（v0.4.14）：
+  - zip 命名 `zheli-backup-YYYYMMDD-HHMMSS.zip`；包内结构：`zheli.db`、
+    `files/...`、`ledgers/...`、`config.local.json`。
+  - 数据库用 SQLite 在线备份接口导出临时副本再入包，避免 WAL 未落盘导致的不一致。
+  - 备份目录默认 `<数据目录>/backup`，设置保存于 `backup.dir`；切换前做可写探测，
+    不可用则报错不静默失败。
+  - 每次备份后按文件名顺序保留最近 30 份，超出删除最旧。
+  - 每日首次启动自动备份：以配置项 `backup.last_auto_date` 记录日期，同日重复启动
+    跳过；自动备份结果在状态栏提示成功或失败原因。
 
 ### FR-15 客户端集成
 - 打包为单 exe（PyInstaller）；首次运行创建数据目录与外部配置。
@@ -439,7 +448,7 @@ CREATE TABLE reminder_log (
 | LedgerService | list_templates | `list_templates() -> list[LedgerTemplate]`；`get_template(id)` | 首次调用自动内置四种模板 |
 | LedgerService | save_manual | `save_manual(date, content, template_id?) -> Result[LedgerView]`；`template_draft(date, template_id)` | 内容为空→`Err('CONTENT_REQUIRED')`；覆盖当日唯一记录 |
 | LLMClient | test_connection | `test_connection() -> Result[model_name]` | 超时/HTTP/不可达/格式错误均透出原因 |
-| BackupService | run | `run() -> Result[zip_path]` | IO 错误透出 |
+| BackupService | run | `run(now?) -> Result[zip_path]`；`run_daily_if_due(now?)`；`set_backup_dir(path)`；`list_backups()` | 目录不可写→`Err('BACKUP_DIR_INVALID')`；打包失败→`Err('BACKUP_FAILED')` |
 | AppConfig | get/set | `get(key); set(key, value)` | 外部配置文件读写 |
 
 ## 7. 错误处理与边界条件
@@ -551,6 +560,8 @@ v0.4.12（2026-12-12）：补充 FR-12.6 台账生成细则（prompt 约束、JS
 失败不落盘、落盘路径与计数口径、模板占位与覆盖确认）；LedgerService 契约对齐。
 v0.4.13（2026-12-12）：补充 FR-13.1 手动录入与降级细则（入口同页、模板预填、
 空内容校验、覆盖当日唯一记录、失败提示引导手动）；save_manual 契约对齐。
+v0.4.14（2026-12-12）：补充 FR-14.1 备份细则（zip 结构与命名、SQLite 在线备份、
+目录可写校验、保留 30 份、每日首启判定）；BackupService 契约对齐。
 - NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
   结束提醒可改
 - NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖

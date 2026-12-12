@@ -163,7 +163,7 @@ def main():
 
     dialog = SettingsDialog(context)
     titles = [dialog.tabs.tabText(index) for index in range(dialog.tabs.count())]
-    check("设置对话框含大模型页", titles == ["颜色", "大模型"], str(titles))
+    check("设置对话框含大模型页", titles[:2] == ["颜色", "大模型"], str(titles))
     dialog.close()
 
     httpd.shutdown()

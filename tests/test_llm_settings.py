@@ -140,7 +140,7 @@ def test_settings_dialog_has_llm_tab(qapp, context):
     dialog = SettingsDialog(context)
     try:
         titles = [dialog.tabs.tabText(index) for index in range(dialog.tabs.count())]
-        assert titles == ["颜色", "大模型"]
+        assert titles[:2] == ["颜色", "大模型"]
         assert dialog.llm_tab is dialog.tabs.widget(1)
     finally:
         dialog.close()

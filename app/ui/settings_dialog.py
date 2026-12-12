@@ -3,6 +3,7 @@
 from PyQt5.QtWidgets import (
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QGridLayout,
     QHBoxLayout,
@@ -15,6 +16,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.services.backup_service import KEEP_BACKUPS, BackupService
 from app.services.color_service import MAX_MEANING_LENGTH, ColorService
 from app.services.llm_client import (
     DEFAULT_MAX_TOKENS,
@@ -223,6 +225,90 @@ class LLMSettingsTab(QWidget):
         return result
 
 
+class BackupSettingsTab(QWidget):
+    """数据备份：备份目录、立即备份、最近备份信息（FR-14）。"""
+
+    def __init__(self, context, parent=None):
+        super().__init__(parent)
+        self._config = context.config
+        self._service = BackupService(
+            context.conn, context.config, getattr(context.db, "path", None)
+        )
+        self._build()
+        self.load()
+
+    def _build(self):
+        layout = QVBoxLayout(self)
+        tip = QLabel(
+            "备份内容：数据库、上传文件、台账与外部配置（含密钥，请妥善保管）。"
+            "每日首次启动自动备份一次，最多保留最近 %d 份。" % KEEP_BACKUPS
+        )
+        tip.setWordWrap(True)
+        layout.addWidget(tip)
+
+        row = QHBoxLayout()
+        self.dir_edit = QLineEdit()
+        self.dir_edit.setObjectName("backupDirEdit")
+        self.dir_edit.setReadOnly(True)
+        self.choose_button = QPushButton("选择目录")
+        self.choose_button.setObjectName("chooseBackupDirButton")
+        self.choose_button.clicked.connect(self.choose_dir)
+        row.addWidget(QLabel("备份目录"))
+        row.addWidget(self.dir_edit, 1)
+        row.addWidget(self.choose_button)
+        layout.addLayout(row)
+
+        actions = QHBoxLayout()
+        self.backup_button = QPushButton("立即备份")
+        self.backup_button.setObjectName("runBackupButton")
+        self.backup_button.clicked.connect(self.run_backup)
+        self.status_label = QLabel("")
+        self.status_label.setObjectName("backupStatusLabel")
+        self.status_label.setWordWrap(True)
+        actions.addWidget(self.status_label, 1)
+        actions.addWidget(self.backup_button)
+        layout.addLayout(actions)
+
+        self.last_label = QLabel("")
+        self.last_label.setObjectName("lastBackupLabel")
+        layout.addWidget(self.last_label)
+        layout.addStretch(1)
+
+    def load(self):
+        self.dir_edit.setText(str(self._service.backup_dir))
+        last = self._service.last_backup()
+        self.last_label.setText(
+            "最近备份：%s" % last.name if last is not None else "最近备份：暂无"
+        )
+        return last
+
+    def choose_dir(self):
+        path = QFileDialog.getExistingDirectory(
+            self, "选择备份目录", self.dir_edit.text()
+        )
+        if not path:
+            return None
+        return self.set_dir(path)
+
+    def set_dir(self, path):
+        result = self._service.set_backup_dir(path)
+        if result.ok:
+            self.status_label.setText("备份目录已更新为：%s" % result.value)
+            self.load()
+        else:
+            self.status_label.setText("设置失败：%s" % result.message)
+        return result
+
+    def run_backup(self):
+        result = self._service.run()
+        if result.ok:
+            self.status_label.setText("备份完成：%s" % result.value)
+            self.load()
+        else:
+            self.status_label.setText("备份失败：%s" % result.message)
+        return result
+
+
 class SettingsDialog(QDialog):
     def __init__(self, context, parent=None):
         super().__init__(parent)
@@ -232,11 +318,13 @@ class SettingsDialog(QDialog):
 
         self.color_tab = ColorSettingsTab(ColorService(context.conn), self)
         self.llm_tab = LLMSettingsTab(context.config, self)
+        self.backup_tab = BackupSettingsTab(context, self)
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("settingsTabs")
         self.tabs.addTab(self.color_tab, "颜色")
         self.tabs.addTab(self.llm_tab, "大模型")
+        self.tabs.addTab(self.backup_tab, "备份")
 
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         close_button = buttons.button(QDialogButtonBox.Close)

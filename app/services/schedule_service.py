@@ -81,7 +81,7 @@ class ScheduleService:
         return self._to_view(row) if row else None
 
     def list_by_date(self, day):
-        """某日全部日程：单日当天 + 多日覆盖该日。"""
+        """某日全部日程：单日当天 + 多日覆盖该日 + weekly 该日出现次。"""
         rows = self._conn.execute(
             "SELECT * FROM schedule"
             " WHERE (type = 'single' AND start_date = ?)"
@@ -89,7 +89,15 @@ class ScheduleService:
             " ORDER BY COALESCE(remind_start, start_date || ' 23:59'), id",
             (day, day, day),
         ).fetchall()
-        return [self._to_view(row) for row in rows]
+        views = [self._to_view(row) for row in rows]
+        views.extend(self.occurrences(day, day))
+        return sorted(
+            views,
+            key=lambda view: (
+                view.remind_at[-5:] if view.remind_at else "99:99",
+                view.id,
+            ),
+        )
 
     def list_overlapping(self, range_start, range_end):
         """与区间有交集的日程；weekly 展开为逐次出现（月视图色带渲染用）。"""

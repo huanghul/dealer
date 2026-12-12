@@ -1,18 +1,12 @@
-"""主窗口（T-04：中央区为月视图色带画布，翻月与圆点折叠由 T-06 补齐）。"""
-
-from datetime import date
+"""主窗口（T-06：中央区为完整月视图）。"""
 
 from PyQt5.QtWidgets import QAction, QMainWindow, QMessageBox
 
-from app.services.color_service import ColorService
-from app.services.schedule_service import ScheduleService
-from app.ui.calendar_layout import month_grid
-from app.ui.month_canvas import MonthBandsCanvas
+from app.ui.month_view import MonthView
 from app.ui.schedule_form_dialog import ScheduleFormDialog
 from app.ui.settings_dialog import SettingsDialog
 
 WINDOW_TITLE = "浙历"
-DATE_FORMAT = "%Y-%m-%d"
 
 
 class MainWindow(QMainWindow):
@@ -23,16 +17,12 @@ class MainWindow(QMainWindow):
         self.resize(1024, 700)
         self.setMinimumSize(800, 560)
 
-        today = date.today()
-        self.year = today.year
-        self.month = today.month
-        self.canvas = MonthBandsCanvas(self.year, self.month)
-        self.canvas.setObjectName("monthBandsCanvas")
-        self.setCentralWidget(self.canvas)
+        self.month_view = MonthView(context)
+        self.setCentralWidget(self.month_view)
+        self.canvas = self.month_view.canvas
 
         self._build_menus()
         self.statusBar().showMessage("数据目录：%s" % context.config.data_dir)
-        self.refresh_calendar()
 
     def _build_menus(self):
         file_menu = self.menuBar().addMenu("文件(&F)")
@@ -74,19 +64,7 @@ class MainWindow(QMainWindow):
     # ---------- 日历 ----------
 
     def refresh_calendar(self):
-        grid = month_grid(self.year, self.month)
-        range_start = grid[0][0].strftime(DATE_FORMAT)
-        range_end = grid[-1][-1].strftime(DATE_FORMAT)
-        schedules = ScheduleService(self.context.conn).list_overlapping(
-            range_start, range_end
-        )
-        hex_by_id = {
-            color.id: color.hex_value
-            for color in ColorService(self.context.conn).list_colors()
-        }
-        self.canvas.set_month(self.year, self.month)
-        self.canvas.set_schedules(schedules, hex_by_id)
-        return schedules
+        return self.month_view.refresh()
 
     # ---------- 对话框 ----------
 

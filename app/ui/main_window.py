@@ -1,12 +1,18 @@
-"""主窗口骨架（T-01 仅提供外壳，功能视图由后续任务填充）。"""
+"""主窗口（T-04：中央区为月视图色带画布，翻月与圆点折叠由 T-06 补齐）。"""
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QAction, QLabel, QMainWindow, QMessageBox
+from datetime import date
 
+from PyQt5.QtWidgets import QAction, QMainWindow, QMessageBox
+
+from app.services.color_service import ColorService
+from app.services.schedule_service import ScheduleService
+from app.ui.calendar_layout import month_grid
+from app.ui.month_canvas import MonthBandsCanvas
 from app.ui.schedule_form_dialog import ScheduleFormDialog
 from app.ui.settings_dialog import SettingsDialog
 
 WINDOW_TITLE = "浙历"
+DATE_FORMAT = "%Y-%m-%d"
 
 
 class MainWindow(QMainWindow):
@@ -16,23 +22,33 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(WINDOW_TITLE)
         self.resize(1024, 700)
         self.setMinimumSize(800, 560)
-        self._build_central()
+
+        today = date.today()
+        self.year = today.year
+        self.month = today.month
+        self.canvas = MonthBandsCanvas(self.year, self.month)
+        self.canvas.setObjectName("monthBandsCanvas")
+        self.setCentralWidget(self.canvas)
+
         self._build_menus()
         self.statusBar().showMessage("数据目录：%s" % context.config.data_dir)
-
-    def _build_central(self):
-        placeholder = QLabel("浙历 · 月视图将在此处呈现")
-        placeholder.setObjectName("placeholderLabel")
-        placeholder.setAlignment(Qt.AlignCenter)
-        self.setCentralWidget(placeholder)
+        self.refresh_calendar()
 
     def _build_menus(self):
         file_menu = self.menuBar().addMenu("文件(&F)")
-        new_action = QAction("新建日程(&N)...", self)
+
+        new_action = QAction("新建单日日程(&N)...", self)
         new_action.setObjectName("newScheduleAction")
         new_action.setShortcut("Ctrl+N")
         new_action.triggered.connect(self.open_schedule_form)
         file_menu.addAction(new_action)
+
+        new_multi_action = QAction("新建多日日程(&M)...", self)
+        new_multi_action.setObjectName("newMultiScheduleAction")
+        new_multi_action.setShortcut("Ctrl+Shift+N")
+        new_multi_action.triggered.connect(self.open_multi_schedule_form)
+        file_menu.addAction(new_multi_action)
+
         file_menu.addSeparator()
         quit_action = QAction("退出(&Q)", self)
         quit_action.setShortcut("Ctrl+Q")
@@ -50,16 +66,47 @@ class MainWindow(QMainWindow):
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
 
+    # ---------- 日历 ----------
+
+    def refresh_calendar(self):
+        grid = month_grid(self.year, self.month)
+        range_start = grid[0][0].strftime(DATE_FORMAT)
+        range_end = grid[-1][-1].strftime(DATE_FORMAT)
+        schedules = ScheduleService(self.context.conn).list_overlapping(
+            range_start, range_end
+        )
+        hex_by_id = {
+            color.id: color.hex_value
+            for color in ColorService(self.context.conn).list_colors()
+        }
+        self.canvas.set_month(self.year, self.month)
+        self.canvas.set_schedules(schedules, hex_by_id)
+        return schedules
+
+    # ---------- 对话框 ----------
+
     def open_schedule_form(self, schedule_id=None, default_date=None):
+        return self._open_form("single", schedule_id, default_date)
+
+    def open_multi_schedule_form(self, schedule_id=None, default_date=None):
+        return self._open_form("multi", schedule_id, default_date)
+
+    def _open_form(self, mode, schedule_id, default_date):
         dialog = ScheduleFormDialog(
-            self.context, schedule_id=schedule_id, default_date=default_date, parent=self
+            self.context,
+            schedule_id=schedule_id,
+            default_date=default_date,
+            parent=self,
+            mode=mode,
         )
         dialog.exec_()
         if dialog.saved_schedule is not None:
+            self.refresh_calendar()
             self.statusBar().showMessage(
                 "已保存日程：%s" % dialog.saved_schedule.name, 5000
             )
         elif dialog.deleted:
+            self.refresh_calendar()
             self.statusBar().showMessage("日程已删除", 5000)
         return dialog
 

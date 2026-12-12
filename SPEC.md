@@ -1,6 +1,6 @@
 # "浙历"——日程管理工具需求规格说明书
 
-- 版本：v0.4.12（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
+- 版本：v0.4.13（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
 - 日期：2026-12-12
 - 依据：check.md 协作约定；需求澄清对话记录；v0.4 审查修订
 
@@ -268,6 +268,14 @@
 - AC（FR-13）：
   - TC-13.1：When 在未配置 LLM 时打开台账页，Then 显示手动编辑入口，无报错。
   - TC-13.2：When 手动新增当日台账并保存，Then 列表出现该台账，可再次编辑。
+- FR-13.1 实现细则（v0.4.13）：
+  - 降级入口与 LLM 入口同页：台账页常驻"手动录入"按钮；LLM 未配置、调用失败或
+    当日无可解析内容时，失败提示尾部追加"可点击手动录入改用人工编辑"。
+  - 手动录入：无既有台账时按所选模板预填四个小节骨架；已有台账时直接载入原文编辑；
+    正文可编辑，期间模板下拉与"生成台账"按钮禁用，"保存台账 / 取消"可用。
+  - 校验：内容去空格后为空 → `CONTENT_REQUIRED`，停留编辑态不落盘；日期非法 → `DATE_INVALID`。
+  - 保存：写 `ledgers/YYYY-MM-DD.md`（UTF-8），source 置 `manual`，覆盖当日唯一记录
+    （手工改写 LLM 台账即来源变更，不新增记录）。
 
 ### FR-14 数据备份
 - 备份内容：数据库 + 上传文件 + 台账 + 外部配置文件（config.local.json，
@@ -429,7 +437,7 @@ CREATE TABLE reminder_log (
 | FileService | list_by_date | `list_by_date(date) -> list[FileRecord]` | — |
 | LedgerService | generate_llm | `generate_llm(date, template_id) -> Result[LedgerView]` | LLM 失败→`Err('LLM_*')`；结构不符→`Err('LEDGER_FORMAT_ERROR')`；无可解析内容→`Err('NO_PARSABLE_FILES')` |
 | LedgerService | list_templates | `list_templates() -> list[LedgerTemplate]`；`get_template(id)` | 首次调用自动内置四种模板 |
-| LedgerService | save_manual | `save_manual(date, content) -> Result[Ledger]` | — |
+| LedgerService | save_manual | `save_manual(date, content, template_id?) -> Result[LedgerView]`；`template_draft(date, template_id)` | 内容为空→`Err('CONTENT_REQUIRED')`；覆盖当日唯一记录 |
 | LLMClient | test_connection | `test_connection() -> Result[model_name]` | 超时/HTTP/不可达/格式错误均透出原因 |
 | BackupService | run | `run() -> Result[zip_path]` | IO 错误透出 |
 | AppConfig | get/set | `get(key); set(key, value)` | 外部配置文件读写 |
@@ -541,6 +549,8 @@ v0.4.11（2026-12-12）：补充 FR-11.1 大模型配置细则（校验规则、
 文案、密钥保存位置）；§6 的 LLMConfig.test 改为 LLMClient.test_connection。
 v0.4.12（2026-12-12）：补充 FR-12.6 台账生成细则（prompt 约束、JSON 结构契约、
 失败不落盘、落盘路径与计数口径、模板占位与覆盖确认）；LedgerService 契约对齐。
+v0.4.13（2026-12-12）：补充 FR-13.1 手动录入与降级细则（入口同页、模板预填、
+空内容校验、覆盖当日唯一记录、失败提示引导手动）；save_manual 契约对齐。
 - NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
   结束提醒可改
 - NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖

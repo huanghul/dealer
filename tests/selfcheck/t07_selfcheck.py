@@ -116,7 +116,7 @@ def main():
     window = MainWindow(context)
     try:
         window.tabs.setCurrentWidget(window.list_view)
-        check("主窗口存在列表视图页签", window.tabs.count() == 2)
+        check("主窗口存在列表视图页签", window.tabs.indexOf(window.list_view) >= 0)
         check("切换到列表视图后展示数据", window.list_view.row_count() == 11, str(window.list_view.row_count()))
     finally:
         window.close()

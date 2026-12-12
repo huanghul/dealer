@@ -1,6 +1,6 @@
 # "浙历"——日程管理工具需求规格说明书
 
-- 版本：v0.4.9（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
+- 版本：v0.4.10（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
 - 日期：2026-12-12
 - 依据：check.md 协作约定；需求澄清对话记录；v0.4 审查修订
 
@@ -209,6 +209,12 @@
     <数据目录>/files/2026-12-12/版本验证/a.txt，且列表可见。
   - TC-10.2：When 上传 201MB 文件，Then 报错"超出大小限制"，不落盘。
   - TC-10.3：When 同日再次上传到目录"版本验证"，Then 文件进入同一目录，列表合并展示。
+- FR-10.1 实现细则（v0.4.10）：
+  - 存储根为 `<数据目录>/files/<上传日期>/<目录名>/<文件名>`；目录名必填、≤50 字、
+    不得含 `\ / : * ? " < > |`，不得为 `.` 或 `..`。
+  - 上传前先整体校验（文件存在、单个 ≤200MB），任一不满足则整批不落盘并报错。
+  - 同名文件在磁盘上自动加序号 `名称(1).扩展名`；列表展示原文件名。
+  - 每条记录保存大小、sha256（分块计算）与上传时间；目录按日期+目录名自然合并。
 
 ### FR-11 大模型配置
 - 配置页字段：API Base URL、API Key、模型名称、超时（默认 30s）、最大 tokens。
@@ -399,7 +405,8 @@ CREATE TABLE reminder_log (
 | ColorService | list/update_meaning | `list() -> list[Color]`；`update_meaning(color_id, meaning) -> Result[list[Color]]` | 含义 >20 字 → `Err('MEANING_TOO_LONG')`；未知颜色 → `Err('COLOR_NOT_FOUND')`；不提供增删颜色 |
 | ConflictChecker | check | `check_input(type, start_date, end_date?, weekday?, remind_start_time, remind_end_time?, end_of_repeat?, exclude_id?) -> list[Conflict]`；`check_points(points, exclude_id?)` | 比较提醒时刻，跨类型；返回冲突列表但不阻止保存 |
 | ReminderEngine | start/stop | `start() -> expired_count; stop(); scan_once(now?); materialize(now?); startup_sweep(now?)` | 到点信号 `reminderFired(schedule_id, name, remind_at)` |
-| FileService | upload | `upload(date, dir_name, paths: list[str]) -> Result[list[FileRecord]]` | 超限→`Err('FILE_TOO_LARGE')` |
+| FileService | upload | `upload(date, dir_name, paths: list[str]) -> Result[list[FileRecord]]` | 超限→`Err('FILE_TOO_LARGE')`；目录名非法→`Err('DIR_NAME_INVALID')`；整批校验通过才落盘 |
+| FileService | list_dirs | `list_dirs(date) -> list[str]` | 某日已有目录名 |
 | FileService | list_by_date | `list_by_date(date) -> list[FileRecord]` | — |
 | LedgerService | generate_llm | `generate_llm(date) -> Result[Ledger]` | LLM 失败→`Err('LLM_UNAVAILABLE')`，前端引导降级 |
 | LedgerService | save_manual | `save_manual(date, content) -> Result[Ledger]` | — |
@@ -508,6 +515,8 @@ v0.4.8（2026-12-12）：补充 FR-06.1 冲突检测细则（提醒时刻为基�
 v0.4.9（2026-12-12）：补充 FR-07.5 提醒引擎实现细则（物化窗口 7 天、整分对齐每分钟
 扫描、每日 00:05 物化、编辑后重物化、60 秒容差、过期明细对话框、托盘最小化与退出）；
 ReminderEngine 契约对齐实际签名。
+v0.4.10（2026-12-12）：补充 FR-10.1 文件管理细则（目录名规则、整批预校验、
+同名序号、sha256 记录）；FileService 契约补 list_dirs。
 - NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
   结束提醒可改
 - NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖

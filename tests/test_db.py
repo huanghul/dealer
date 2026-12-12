@@ -53,11 +53,13 @@ def test_initialize_is_idempotent(tmp_path):
 
 
 def test_eight_fixed_colors_seeded(conn):
-    rows = conn.execute("SELECT id, hex_value FROM color ORDER BY id").fetchall()
+    rows = conn.execute("SELECT id, hex_value, meaning FROM color ORDER BY id").fetchall()
 
     assert len(rows) == 8
     assert [row["id"] for row in rows] == list(range(1, 9))
     assert len({row["hex_value"] for row in rows}) == 8
+    # FR-08：含义默认空
+    assert all(row["meaning"] == "" for row in rows)
 
 
 def test_wal_and_foreign_keys_enabled(conn):

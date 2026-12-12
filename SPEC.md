@@ -1,6 +1,6 @@
 # "浙历"——日程管理工具需求规格说明书
 
-- 版本：v0.4.1（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
+- 版本：v0.4.2（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
 - 日期：2026-12-12
 - 依据：check.md 协作约定；需求澄清对话记录；v0.4 审查修订
 
@@ -357,6 +357,7 @@ CREATE TABLE reminder_log (
 | ScheduleService | update | `update(id, patch: SchedulePatch, scope: 'once'\|'all_future') -> Result` | 历史日程改提醒 → `Err('REMINDER_IMMUTABLE')` |
 | ScheduleService | delete | `delete(id, scope) -> Result` | — |
 | ScheduleService | list | `list(filter: {keyword?, color_ids?, month?}) -> list[ScheduleView]` | — |
+| ColorService | list/update_meaning | `list() -> list[Color]`；`update_meaning(color_id, meaning) -> Result[list[Color]]` | 含义 >20 字 → `Err('MEANING_TOO_LONG')`；未知颜色 → `Err('COLOR_NOT_FOUND')`；不提供增删颜色 |
 | ConflictChecker | check | `check(schedule) -> list[Conflict]` | 比较提醒时刻，跨类型 |
 | ReminderEngine | start/stop | `start(); stop()` | 到点回调 `on_due(schedule, remind_at)` |
 | FileService | upload | `upload(date, dir_name, paths: list[str]) -> Result[list[FileRecord]]` | 超限→`Err('FILE_TOO_LARGE')` |
@@ -450,6 +451,8 @@ stored_path 改相对路径；明确冲突检测参与范围与"仅本次"可改
 created_by；任务重编号（打包=T-16）。
 v0.4.1（2026-12-12）：新增任务自测模块（selfcheck）约定（8.1/8.2/8.3），
 作为进入下一任务的硬性门禁。
+v0.4.2（2026-12-12）：补充 ColorService 契约行（FR-08 实现所需，无需求变更）；
+明确 color.meaning 种子值为空串。
 - NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
   结束提醒可改
 - NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖

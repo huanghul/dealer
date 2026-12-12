@@ -48,15 +48,19 @@ def main():
         dialog.findChild(QWidget, "colorSwatch%d" % color_id) for color_id in range(1, 9)
     ]
     check("设置页展示 8 个固定色块", all(swatches))
-    editor_count = len(dialog.findChildren(QLineEdit))
-    check("设置页提供 8 个含义输入框", editor_count == 8, str(editor_count))
+    editor_count = len(dialog.color_tab.findChildren(QLineEdit))
+    check("颜色页提供 8 个含义输入框", editor_count == 8, str(editor_count))
     add_like = [
         button.text()
         for button in dialog.findChildren(QPushButton)
         if "新增" in button.text() or "添加" in button.text()
     ]
     check("设置页无新增/删除颜色入口", add_like == [], str(add_like))
-    check("设置页只有颜色一页", dialog.tabs.count() == 1 and dialog.tabs.tabText(0) == "颜色")
+    check(
+        "颜色设置作为独立页签存在",
+        dialog.tabs.indexOf(dialog.color_tab) >= 0
+        and dialog.tabs.tabText(dialog.tabs.indexOf(dialog.color_tab)) == "颜色",
+    )
 
     # TC-08.2：改红色含义为"版本发布"并保存
     dialog.findChild(QLineEdit, "meaningEdit1").setText("版本发布")

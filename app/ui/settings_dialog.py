@@ -1,19 +1,27 @@
-"""设置对话框（T-02：颜色设置页；LLM/备份页由后续任务追加）。"""
+"""设置对话框（T-02 颜色设置页；T-11 大模型配置页）。"""
 
 from PyQt5.QtWidgets import (
     QDialog,
     QDialogButtonBox,
+    QFormLayout,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QSpinBox,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from app.services.color_service import MAX_MEANING_LENGTH, ColorService
+from app.services.llm_client import (
+    DEFAULT_MAX_TOKENS,
+    DEFAULT_TIMEOUT,
+    LLMClient,
+    LLMConfig,
+)
 
 
 class ColorSettingsTab(QWidget):
@@ -95,18 +103,140 @@ class ColorSettingsTab(QWidget):
         return True
 
 
+class LLMSettingsTab(QWidget):
+    """大模型配置：地址/密钥/模型/超时/tokens + 连接测试（FR-11）。"""
+
+    def __init__(self, app_config, parent=None):
+        super().__init__(parent)
+        self._config = app_config
+        self.client_factory = LLMClient
+        self._build()
+        self.load()
+
+    def _build(self):
+        layout = QVBoxLayout(self)
+        tip = QLabel(
+            "填写内网 OpenAI 兼容接口。密钥仅保存在本机配置文件"
+            "（config.local.json，已被 .gitignore 排除），不会写入仓库或日志。"
+        )
+        tip.setWordWrap(True)
+        layout.addWidget(tip)
+
+        form = QFormLayout()
+        self.base_url_edit = QLineEdit()
+        self.base_url_edit.setObjectName("llmBaseUrlEdit")
+        self.base_url_edit.setPlaceholderText("例如：http://10.0.0.1:8000/v1")
+        form.addRow("API 地址", self.base_url_edit)
+
+        self.api_key_edit = QLineEdit()
+        self.api_key_edit.setObjectName("llmApiKeyEdit")
+        self.api_key_edit.setEchoMode(QLineEdit.Password)
+        self.api_key_edit.setPlaceholderText("可选，如内网模型无需鉴权可留空")
+        form.addRow("API Key", self.api_key_edit)
+
+        self.model_edit = QLineEdit()
+        self.model_edit.setObjectName("llmModelEdit")
+        self.model_edit.setPlaceholderText("例如：deepseek-chat")
+        form.addRow("模型名称", self.model_edit)
+
+        self.timeout_spin = QSpinBox()
+        self.timeout_spin.setObjectName("llmTimeoutSpin")
+        self.timeout_spin.setRange(1, 300)
+        self.timeout_spin.setSuffix(" 秒")
+        self.timeout_spin.setValue(DEFAULT_TIMEOUT)
+        form.addRow("超时", self.timeout_spin)
+
+        self.max_tokens_spin = QSpinBox()
+        self.max_tokens_spin.setObjectName("llmMaxTokensSpin")
+        self.max_tokens_spin.setRange(1, 32768)
+        self.max_tokens_spin.setValue(DEFAULT_MAX_TOKENS)
+        form.addRow("最大 tokens", self.max_tokens_spin)
+        layout.addLayout(form)
+
+        footer = QHBoxLayout()
+        self.status_label = QLabel("")
+        self.status_label.setObjectName("llmStatusLabel")
+        self.status_label.setWordWrap(True)
+        self.test_button = QPushButton("测试连接")
+        self.test_button.setObjectName("testLlmButton")
+        self.test_button.clicked.connect(self.test_connection)
+        self.save_button = QPushButton("保存")
+        self.save_button.setObjectName("saveLlmButton")
+        self.save_button.clicked.connect(self.save)
+        footer.addWidget(self.status_label, 1)
+        footer.addWidget(self.test_button)
+        footer.addWidget(self.save_button)
+        layout.addLayout(footer)
+        layout.addStretch(1)
+
+    # ---------- 读写 ----------
+
+    def load(self):
+        config = LLMConfig.from_app_config(self._config)
+        self.base_url_edit.setText(config.base_url)
+        self.api_key_edit.setText(config.api_key)
+        self.model_edit.setText(config.model)
+        self.timeout_spin.setValue(config.timeout)
+        self.max_tokens_spin.setValue(config.max_tokens)
+        return config
+
+    def build_config(self):
+        return LLMConfig(
+            base_url=self.base_url_edit.text().strip(),
+            api_key=self.api_key_edit.text().strip(),
+            model=self.model_edit.text().strip(),
+            timeout=self.timeout_spin.value(),
+            max_tokens=self.max_tokens_spin.value(),
+        )
+
+    def validate(self, config):
+        if not config.base_url:
+            return "API 地址必填"
+        if not (config.base_url.startswith("http://") or config.base_url.startswith("https://")):
+            return "API 地址需以 http:// 或 https:// 开头"
+        if not config.model:
+            return "模型名称必填"
+        return None
+
+    def save(self):
+        config = self.build_config()
+        error = self.validate(config)
+        if error:
+            self.status_label.setText("保存失败：%s" % error)
+            return False
+        config.save_to(self._config)
+        self.load()
+        self.status_label.setText("已保存到 %s" % self._config.path)
+        return True
+
+    def test_connection(self):
+        config = self.build_config()
+        error = self.validate(config)
+        if error:
+            self.status_label.setText("连接失败：%s" % error)
+            return None
+        result = self.client_factory(config).test_connection()
+        if result.ok:
+            self.status_label.setText("连接成功：%s" % result.value)
+        else:
+            self.status_label.setText("连接失败：%s" % result.message)
+        return result
+
+
 class SettingsDialog(QDialog):
     def __init__(self, context, parent=None):
         super().__init__(parent)
         self.setWindowTitle("设置")
-        self.resize(560, 420)
+        self.resize(560, 460)
         self.setObjectName("settingsDialog")
 
         self.color_tab = ColorSettingsTab(ColorService(context.conn), self)
+        self.llm_tab = LLMSettingsTab(context.config, self)
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("settingsTabs")
         self.tabs.addTab(self.color_tab, "颜色")
+        self.tabs.addTab(self.llm_tab, "大模型")
 
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         close_button = buttons.button(QDialogButtonBox.Close)

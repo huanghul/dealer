@@ -1,6 +1,6 @@
 # "浙历"——日程管理工具需求规格说明书
 
-- 版本：v0.4.10（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
+- 版本：v0.4.11（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
 - 日期：2026-12-12
 - 依据：check.md 协作约定；需求澄清对话记录；v0.4 审查修订
 
@@ -224,6 +224,14 @@
   - TC-11.1：When 填入正确内网地址并点测试，Then 显示"连接成功"及模型名。
   - TC-11.2：When 地址错误，Then 显示失败与超时/HTTP 错误原因，界面不崩溃。
   - TC-11.3：When 保存配置，Then 配置文件含密钥字段，且该文件路径在 .gitignore 内。
+- FR-11.1 实现细则（v0.4.11）：
+  - 校验：API 地址必填且以 http:// 或 https:// 开头；模型名称必填；密钥可留空
+    （内网模型无需鉴权时）；超时默认 30 秒、最大 tokens 默认 2048。
+  - 连接测试：POST `<base_url>/chat/completions`，携带 `Authorization: Bearer`（有密钥时），
+    `max_tokens=1` 试探；成功返回响应中的 model 名（缺省回退为配置值）。
+  - 失败分类与文案：`LLM_NOT_CONFIGURED`、`LLM_HTTP_ERROR`（含状态码与服务端片段）、
+    `LLM_TIMEOUT`、`LLM_UNREACHABLE`、`LLM_BAD_RESPONSE`；界面只显示原因，不崩溃。
+  - 密钥仅写入 config.local.json（界面输入框为密码态），不写入日志与仓库。
 
 ### FR-12 台账（LLM 生成）
 - 用户选择日期，工具取当日上传的全部文件调用 LLM 分析，
@@ -410,7 +418,7 @@ CREATE TABLE reminder_log (
 | FileService | list_by_date | `list_by_date(date) -> list[FileRecord]` | — |
 | LedgerService | generate_llm | `generate_llm(date) -> Result[Ledger]` | LLM 失败→`Err('LLM_UNAVAILABLE')`，前端引导降级 |
 | LedgerService | save_manual | `save_manual(date, content) -> Result[Ledger]` | — |
-| LLMConfig | test | `test(cfg) -> Result[model_name]` | 超时/HTTP 错误透出原因 |
+| LLMClient | test_connection | `test_connection() -> Result[model_name]` | 超时/HTTP/不可达/格式错误均透出原因 |
 | BackupService | run | `run() -> Result[zip_path]` | IO 错误透出 |
 | AppConfig | get/set | `get(key); set(key, value)` | 外部配置文件读写 |
 
@@ -517,6 +525,8 @@ v0.4.9（2026-12-12）：补充 FR-07.5 提醒引擎实现细则（物化窗口 
 ReminderEngine 契约对齐实际签名。
 v0.4.10（2026-12-12）：补充 FR-10.1 文件管理细则（目录名规则、整批预校验、
 同名序号、sha256 记录）；FileService 契约补 list_dirs。
+v0.4.11（2026-12-12）：补充 FR-11.1 大模型配置细则（校验规则、试探请求、错误码与
+文案、密钥保存位置）；§6 的 LLMConfig.test 改为 LLMClient.test_connection。
 - NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
   结束提醒可改
 - NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖

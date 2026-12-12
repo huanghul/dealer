@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import (
 )
 
 from app.services.color_service import ColorService
+from app.services.conflict import ConflictChecker
 from app.services.rules import CONTENT_MAX_LENGTH, NAME_MAX_LENGTH, today_str
 from app.services.schedule_service import ScheduleIn, SchedulePatch, ScheduleService
 
@@ -52,6 +53,7 @@ class ScheduleFormDialog(QDialog):
         super().__init__(parent)
         self._service = ScheduleService(context.conn)
         self._color_service = ColorService(context.conn)
+        self._checker = ConflictChecker(self._service)
         self._schedule_id = schedule_id
         self._color_buttons = {}
         self._locked_history = False
@@ -377,9 +379,64 @@ class ScheduleFormDialog(QDialog):
 
     def save(self):
         self._clear_error()
+        conflicts = self._check_conflicts()
+        if conflicts and not self._ask_conflict_confirmation(conflicts):
+            self.error_label.setText("存在时间冲突，已取消保存")
+            return False
         if self._schedule_id is None:
             return self._create()
         return self._update()
+
+    # ---------- 冲突检测（FR-06） ----------
+
+    def _check_conflicts(self):
+        if not self.reminder_check.isChecked():
+            return []
+        time_text = self.time_edit.time().toString(TIME_DISPLAY)
+        if self._is_weekly:
+            if self._schedule_id and self.scope_combo.currentData() == "once":
+                return self._checker.check_points(
+                    [(self.selected_date(), time_text)], exclude_id=self._schedule_id
+                )
+            return self._checker.check_input(
+                "weekly",
+                self.selected_date(),
+                weekday=self.selected_weekday(),
+                remind_start_time=time_text,
+                end_of_repeat=self.selected_repeat_end(),
+                exclude_id=self._schedule_id,
+            )
+        return self._checker.check_input(
+            "multi" if self._is_multi else "single",
+            self.selected_date(),
+            end_date=self.selected_end_date(),
+            remind_start_time=time_text,
+            remind_end_time=(
+                self.end_time_edit.time().toString(TIME_DISPLAY)
+                if self._is_multi
+                else ""
+            ),
+            exclude_id=self._schedule_id,
+        )
+
+    def _build_conflict_box(self, conflicts):
+        lines = [conflict.label() for conflict in conflicts[:5]]
+        if len(conflicts) > 5:
+            lines.append("…等共 %d 处冲突" % len(conflicts))
+        box = QMessageBox(self)
+        box.setObjectName("conflictBox")
+        box.setWindowTitle("日程冲突")
+        box.setIcon(QMessageBox.Warning)
+        box.setText("以下日程与本次设置的时间冲突：")
+        box.setInformativeText("\n".join(lines))
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        box.setDefaultButton(QMessageBox.No)
+        box.button(QMessageBox.Yes).setText("仍然保存")
+        box.button(QMessageBox.No).setText("取消")
+        return box
+
+    def _ask_conflict_confirmation(self, conflicts):
+        return self._build_conflict_box(conflicts).exec_() == QMessageBox.Yes
 
     def _collect_fields(self):
         return {

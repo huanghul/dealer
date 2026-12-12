@@ -1,6 +1,6 @@
 # "浙历"——日程管理工具需求规格说明书
 
-- 版本：v0.4.7（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
+- 版本：v0.4.8（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
 - 日期：2026-12-12
 - 依据：check.md 协作约定；需求澄清对话记录；v0.4 审查修订
 
@@ -153,6 +153,11 @@
   - TC-06.1：Given 某日已有 10:00 提醒的日程 A，When 新建同日同 10:00 的日程 B，
     Then 弹出"日程冲突"提示；点击继续后两条均保存成功。
   - TC-06.2：固定工作日与单日之间同样触发 TC-06.1 的检测。
+- FR-06.1 实现细则（v0.4.8）：
+  - 检测基准为提醒时刻（精确到分钟）＋提醒所在日期；仅开启提醒的日程参与检测。
+  - 固定日程自今天起至多展开 60 次参与比对；"仅本次"改期只比对目标日。
+  - 编辑既有日程时排除自身；提示内容列明"日期 时刻 名称"。
+  - 用户选择"仍然保存"后照常落库，选择"取消"则不写入。
 
 ### FR-07 提醒引擎
 - 常驻后台调度，分钟级扫描提醒队列；到点触发 Windows 系统通知（屏幕右下角
@@ -384,7 +389,7 @@ CREATE TABLE reminder_log (
 | ScheduleService | list_overlapping | `list_overlapping(start, end) -> list[ScheduleView]` | 与区间有交集的日程，月视图色带渲染用 |
 | ScheduleService | occurrences | `occurrences(start, end) -> list[ScheduleView]` | weekly 展开为逐次出现并应用"仅本次"例外 |
 | ColorService | list/update_meaning | `list() -> list[Color]`；`update_meaning(color_id, meaning) -> Result[list[Color]]` | 含义 >20 字 → `Err('MEANING_TOO_LONG')`；未知颜色 → `Err('COLOR_NOT_FOUND')`；不提供增删颜色 |
-| ConflictChecker | check | `check(schedule) -> list[Conflict]` | 比较提醒时刻，跨类型 |
+| ConflictChecker | check | `check_input(type, start_date, end_date?, weekday?, remind_start_time, remind_end_time?, end_of_repeat?, exclude_id?) -> list[Conflict]`；`check_points(points, exclude_id?)` | 比较提醒时刻，跨类型；返回冲突列表但不阻止保存 |
 | ReminderEngine | start/stop | `start(); stop()` | 到点回调 `on_due(schedule, remind_at)` |
 | FileService | upload | `upload(date, dir_name, paths: list[str]) -> Result[list[FileRecord]]` | 超限→`Err('FILE_TOO_LARGE')` |
 | FileService | list_by_date | `list_by_date(date) -> list[FileRecord]` | — |
@@ -490,6 +495,8 @@ v0.4.6（2026-12-12）：list_by_date 明确包含 weekly 出现次并按提醒�
 月视图以浮层展开当日日程，同色冲突在日期格右上角以角标弱提示。
 v0.4.7（2026-12-12）：补充 FR-05.1 列表筛选细则（关键词模糊匹配、颜色任一命中、
 固定日程以基础记录展示）；list 契约对齐实际签名。
+v0.4.8（2026-12-12）：补充 FR-06.1 冲突检测细则（提醒时刻为基准、固定日程展开上限、
+编辑排除自身、确认后仍保存）；ConflictChecker 契约对齐实际签名。
 - NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
   结束提醒可改
 - NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖

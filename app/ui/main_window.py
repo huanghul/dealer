@@ -1,7 +1,8 @@
 """主窗口（T-06：中央区为完整月视图）。"""
 
-from PyQt5.QtWidgets import QAction, QMainWindow, QMessageBox
+from PyQt5.QtWidgets import QAction, QMainWindow, QMessageBox, QTabWidget
 
+from app.ui.list_view import ListView
 from app.ui.month_view import MonthView
 from app.ui.schedule_form_dialog import ScheduleFormDialog
 from app.ui.settings_dialog import SettingsDialog
@@ -18,8 +19,15 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(800, 560)
 
         self.month_view = MonthView(context)
-        self.setCentralWidget(self.month_view)
+        self.list_view = ListView(context)
         self.canvas = self.month_view.canvas
+
+        self.tabs = QTabWidget()
+        self.tabs.setObjectName("mainTabs")
+        self.tabs.addTab(self.month_view, "月视图")
+        self.tabs.addTab(self.list_view, "列表视图")
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+        self.setCentralWidget(self.tabs)
 
         self._build_menus()
         self.statusBar().showMessage("数据目录：%s" % context.config.data_dir)
@@ -56,12 +64,36 @@ class MainWindow(QMainWindow):
         color_action.triggered.connect(self.open_settings)
         settings_menu.addAction(color_action)
 
+        view_menu = self.menuBar().addMenu("视图(&V)")
+        month_action = QAction("月视图(&M)", self)
+        month_action.setObjectName("showMonthViewAction")
+        month_action.setShortcut("Ctrl+1")
+        month_action.triggered.connect(lambda: self.tabs.setCurrentWidget(self.month_view))
+        view_menu.addAction(month_action)
+
+        list_action = QAction("列表视图(&L)", self)
+        list_action.setObjectName("showListViewAction")
+        list_action.setShortcut("Ctrl+2")
+        list_action.triggered.connect(lambda: self.tabs.setCurrentWidget(self.list_view))
+        view_menu.addAction(list_action)
+
         help_menu = self.menuBar().addMenu("帮助(&H)")
         about_action = QAction("关于(&A)", self)
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
 
-    # ---------- 日历 ----------
+    # ---------- 视图刷新 ----------
+
+    def _on_tab_changed(self, index):
+        widget = self.tabs.widget(index)
+        if widget is self.list_view:
+            self.list_view.refresh()
+        elif widget is self.month_view:
+            self.month_view.refresh()
+
+    def refresh_all(self):
+        self.month_view.refresh()
+        self.list_view.refresh()
 
     def refresh_calendar(self):
         return self.month_view.refresh()
@@ -88,12 +120,12 @@ class MainWindow(QMainWindow):
         )
         dialog.exec_()
         if dialog.saved_schedule is not None:
-            self.refresh_calendar()
+            self.refresh_all()
             self.statusBar().showMessage(
                 "已保存日程：%s" % dialog.saved_schedule.name, 5000
             )
         elif dialog.deleted:
-            self.refresh_calendar()
+            self.refresh_all()
             self.statusBar().showMessage("日程已删除", 5000)
         return dialog
 

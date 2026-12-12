@@ -80,6 +80,43 @@ class ScheduleService:
         ).fetchone()
         return self._to_view(row) if row else None
 
+    def list(self, keyword=None, color_ids=None, month=None):
+        """列表视图查询：关键词（名称/事项）+ 颜色（任一命中）+ 月份，可组合。"""
+        sql = "SELECT * FROM schedule WHERE 1 = 1"
+        params = []
+
+        text = (keyword or "").strip()
+        if text:
+            sql += " AND (name LIKE ? OR content LIKE ?)"
+            params.extend(["%" + text + "%", "%" + text + "%"])
+
+        if color_ids:
+            ordered = list(dict.fromkeys(color_ids))
+            placeholders = ",".join("?" * len(ordered))
+            sql += (
+                " AND id IN (SELECT schedule_id FROM schedule_color"
+                " WHERE color_id IN (%s))" % placeholders
+            )
+            params.extend(ordered)
+
+        if month:
+            month_start = "%s-01" % month
+            year, month_number = int(month[:4]), int(month[5:7])
+            if month_number == 12:
+                next_month_start = "%d-01-01" % (year + 1)
+            else:
+                next_month_start = "%04d-%02d-01" % (year, month_number + 1)
+            sql += (
+                " AND start_date < ?"
+                " AND (CASE WHEN type = 'weekly' THEN"
+                "   COALESCE(end_of_repeat, '9999-12-31') ELSE end_date END) >= ?"
+            )
+            params.extend([next_month_start, month_start])
+
+        sql += " ORDER BY start_date, id"
+        rows = self._conn.execute(sql, params).fetchall()
+        return [self._to_view(row) for row in rows]
+
     def list_by_date(self, day):
         """某日全部日程：单日当天 + 多日覆盖该日 + weekly 该日出现次。"""
         rows = self._conn.execute(

@@ -1,6 +1,6 @@
 # "浙历"——日程管理工具需求规格说明书
 
-- 版本：v0.4.6（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
+- 版本：v0.4.7（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
 - 日期：2026-12-12
 - 依据：check.md 协作约定；需求澄清对话记录；v0.4 审查修订
 
@@ -138,6 +138,11 @@
   - TC-05.1：Given 10 条日程其中 3 条名称含"回归"，When 输入"回归"，Then 列表仅
     显示 3 条。
   - TC-05.2：When 同时选颜色=红色+关键词"回归"，Then 结果为交集。
+- FR-05.1 实现细则（v0.4.7）：
+  - 关键词对名称与事项做模糊匹配，前后空格忽略，空关键词等于不限。
+  - 颜色多选为"任一命中"（同一条日程命中其中任一颜色即保留），与关键词结果取交集。
+  - 列表以基础记录展示（固定日程按一条记录展示，不展开各周次），
+    列：日期、名称、类型（单日/多日/固定）、提醒时刻、颜色圆点。
 
 ### FR-06 冲突检测
 - 同一天同一时刻存在两条及以上日程时（比较提醒时刻，三类日程两两检测），保存时
@@ -374,7 +379,7 @@ CREATE TABLE reminder_log (
 | ScheduleService | create | `create(in: ScheduleIn) -> Result[Schedule]` | 校验失败返回 `Err(field, msg)`；冲突时附带 conflicts 列表但允许提交 |
 | ScheduleService | update | `update(id, patch: SchedulePatch, scope: 'once'\|'all_future') -> Result` | 历史日程改提醒 → `Err('REMINDER_IMMUTABLE')` |
 | ScheduleService | delete | `delete(id, scope) -> Result` | — |
-| ScheduleService | list | `list(filter: {keyword?, color_ids?, month?}) -> list[ScheduleView]` | — |
+| ScheduleService | list | `list(keyword?, color_ids?, month?) -> list[ScheduleView]` | 关键词匹配名称/事项；颜色任一命中；可与月份组合 |
 | ScheduleService | list_by_date | `list_by_date(date) -> list[ScheduleView]` | 当日全部日程（单日/多日/周重复出现次），按提醒时刻排序 |
 | ScheduleService | list_overlapping | `list_overlapping(start, end) -> list[ScheduleView]` | 与区间有交集的日程，月视图色带渲染用 |
 | ScheduleService | occurrences | `occurrences(start, end) -> list[ScheduleView]` | weekly 展开为逐次出现并应用"仅本次"例外 |
@@ -483,6 +488,8 @@ v0.4.5（2026-12-12）：补充 FR-03.5 固定日程实现细则（已生效锁�
 仅本次例外存储格式、所有未来删除语义、weekly 错误码）；补充 occurrences 契约。
 v0.4.6（2026-12-12）：list_by_date 明确包含 weekly 出现次并按提醒时刻排序；
 月视图以浮层展开当日日程，同色冲突在日期格右上角以角标弱提示。
+v0.4.7（2026-12-12）：补充 FR-05.1 列表筛选细则（关键词模糊匹配、颜色任一命中、
+固定日程以基础记录展示）；list 契约对齐实际签名。
 - NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
   结束提醒可改
 - NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖

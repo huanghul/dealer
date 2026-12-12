@@ -3,6 +3,8 @@
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QAction, QLabel, QMainWindow, QMessageBox
 
+from app.ui.settings_dialog import SettingsDialog
+
 WINDOW_TITLE = "浙历"
 
 
@@ -30,10 +32,21 @@ class MainWindow(QMainWindow):
         quit_action.triggered.connect(self.close)
         file_menu.addAction(quit_action)
 
+        settings_menu = self.menuBar().addMenu("设置(&S)")
+        color_action = QAction("颜色设置(&C)...", self)
+        color_action.setObjectName("colorSettingsAction")
+        color_action.triggered.connect(self.open_settings)
+        settings_menu.addAction(color_action)
+
         help_menu = self.menuBar().addMenu("帮助(&H)")
         about_action = QAction("关于(&A)", self)
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
+
+    def open_settings(self):
+        dialog = SettingsDialog(self.context, self)
+        dialog.exec_()
+        return dialog
 
     def _show_about(self):
         QMessageBox.about(self, "关于浙历", "浙历——日程管理工具")

@@ -9,16 +9,16 @@ SCHEMA_META_DDL = (
     "version INTEGER NOT NULL)"
 )
 
-# FR-08：固定 8 色，色值不可增删改，仅含义可自定义
+# FR-08：固定 8 色，色值不可增删改，仅含义可自定义（含义默认空）
 DEFAULT_COLORS = (
-    (1, "#E53935", "红"),
-    (2, "#FB8C00", "橙"),
-    (3, "#FDD835", "黄"),
-    (4, "#43A047", "绿"),
-    (5, "#00ACC1", "青"),
-    (6, "#1E88E5", "蓝"),
-    (7, "#8E24AA", "紫"),
-    (8, "#757575", "灰"),
+    (1, "#E53935"),  # 红
+    (2, "#FB8C00"),  # 橙
+    (3, "#FDD835"),  # 黄
+    (4, "#43A047"),  # 绿
+    (5, "#00ACC1"),  # 青
+    (6, "#1E88E5"),  # 蓝
+    (7, "#8E24AA"),  # 紫
+    (8, "#757575"),  # 灰
 )
 
 V1_STATEMENTS = [
@@ -120,10 +120,10 @@ V1_STATEMENTS = [
     "CREATE INDEX idx_reminder_pending ON reminder_log(status, remind_at)",
 ]
 
-for _id, _hex, _meaning in DEFAULT_COLORS:
+for _id, _hex in DEFAULT_COLORS:
     V1_STATEMENTS.append(
-        "INSERT INTO color (id, hex_value, meaning) VALUES (%d, '%s', '%s')"
-        % (_id, _hex, _meaning)
+        "INSERT INTO color (id, hex_value, meaning) VALUES (%d, '%s', '')"
+        % (_id, _hex)
     )
 
 SCHEMA_VERSION = 1

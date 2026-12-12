@@ -72,6 +72,44 @@ def month_band_segments(schedules, year, month):
     return segments
 
 
+NO_TIME_ORDER = "99:99"
+
+
+def views_for_day(views, day_text):
+    """筛选覆盖该日的日程，并按提醒时刻从上到下排序（无提醒排最后）。"""
+    matched = [
+        view
+        for view in views
+        if view.start_date <= day_text <= view.end_date
+    ]
+    return sorted(
+        matched,
+        key=lambda view: (
+            view.remind_at[-5:] if view.remind_at else NO_TIME_ORDER,
+            view.id,
+        ),
+    )
+
+
+def unique_colors_for_day(views, day_text):
+    """当日出现的颜色（按首次出现顺序去重），用于渲染多色圆点。"""
+    ordered = []
+    for view in views_for_day(views, day_text):
+        for color_id in view.color_ids:
+            if color_id not in ordered:
+                ordered.append(color_id)
+    return ordered
+
+
+def has_color_conflict(views, day_text):
+    """同一天两条日程使用同一颜色（FR-04.3 弱提示）。"""
+    seen = {}
+    for view in views_for_day(views, day_text):
+        for color_id in view.color_ids:
+            seen[color_id] = seen.get(color_id, 0) + 1
+    return any(count >= 2 for count in seen.values())
+
+
 def _first_fit(occupied_lanes, col_start, col_end, block_size):
     """在每週内找到能横向排开 block_size 条色带的最小空闲槽位。"""
     columns = set(range(col_start, col_end + 1))

@@ -1,6 +1,6 @@
 # "浙历"——日程管理工具需求规格说明书
 
-- 版本：v0.4.5（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
+- 版本：v0.4.6（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
 - 日期：2026-12-12
 - 依据：check.md 协作约定；需求澄清对话记录；v0.4 审查修订
 
@@ -375,7 +375,7 @@ CREATE TABLE reminder_log (
 | ScheduleService | update | `update(id, patch: SchedulePatch, scope: 'once'\|'all_future') -> Result` | 历史日程改提醒 → `Err('REMINDER_IMMUTABLE')` |
 | ScheduleService | delete | `delete(id, scope) -> Result` | — |
 | ScheduleService | list | `list(filter: {keyword?, color_ids?, month?}) -> list[ScheduleView]` | — |
-| ScheduleService | list_by_date | `list_by_date(date) -> list[ScheduleView]` | 当日全部单日日程，按提醒时刻排序 |
+| ScheduleService | list_by_date | `list_by_date(date) -> list[ScheduleView]` | 当日全部日程（单日/多日/周重复出现次），按提醒时刻排序 |
 | ScheduleService | list_overlapping | `list_overlapping(start, end) -> list[ScheduleView]` | 与区间有交集的日程，月视图色带渲染用 |
 | ScheduleService | occurrences | `occurrences(start, end) -> list[ScheduleView]` | weekly 展开为逐次出现并应用"仅本次"例外 |
 | ColorService | list/update_meaning | `list() -> list[Color]`；`update_meaning(color_id, meaning) -> Result[list[Color]]` | 含义 >20 字 → `Err('MEANING_TOO_LONG')`；未知颜色 → `Err('COLOR_NOT_FOUND')`；不提供增删颜色 |
@@ -481,6 +481,8 @@ v0.4.4（2026-12-12）：补充 FR-02.4 多日实现细则（起始日已过时�
 补充 ScheduleService.list_overlapping 契约。
 v0.4.5（2026-12-12）：补充 FR-03.5 固定日程实现细则（已生效锁定日期与星期、
 仅本次例外存储格式、所有未来删除语义、weekly 错误码）；补充 occurrences 契约。
+v0.4.6（2026-12-12）：list_by_date 明确包含 weekly 出现次并按提醒时刻排序；
+月视图以浮层展开当日日程，同色冲突在日期格右上角以角标弱提示。
 - NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
   结束提醒可改
 - NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖

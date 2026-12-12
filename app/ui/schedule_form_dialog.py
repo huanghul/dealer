@@ -3,6 +3,7 @@
 from PyQt5.QtCore import QDate, QTime, Qt
 from PyQt5.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDateEdit,
     QDialog,
     QFormLayout,
@@ -40,7 +41,13 @@ class ScheduleFormDialog(QDialog):
     """mode='single' 仅日期；mode='multi' 追加结束日期与结束提醒。"""
 
     def __init__(
-        self, context, schedule_id=None, default_date=None, parent=None, mode="single"
+        self,
+        context,
+        schedule_id=None,
+        default_date=None,
+        parent=None,
+        mode="single",
+        occur_date=None,
     ):
         super().__init__(parent)
         self._service = ScheduleService(context.conn)
@@ -49,6 +56,9 @@ class ScheduleFormDialog(QDialog):
         self._color_buttons = {}
         self._locked_history = False
         self._is_multi = mode == "multi"
+        self._is_weekly = mode == "weekly"
+        self._occur_date = occur_date
+        self._loaded = None
         self.saved_schedule = None
         self.deleted = False
 
@@ -74,7 +84,38 @@ class ScheduleFormDialog(QDialog):
         self.date_edit = _make_date_edit("dateEdit", QDate.currentDate())
         self.date_edit.dateChanged.connect(self._refresh_state)
         self.date_edit.dateChanged.connect(self._sync_end_date_minimum)
-        form.addRow("日期", self.date_edit)
+        self._date_row = QWidget()
+        date_row_layout = QHBoxLayout(self._date_row)
+        date_row_layout.setContentsMargins(0, 0, 0, 0)
+        self._date_label = QLabel("日期")
+        date_row_layout.addWidget(self._date_label)
+        date_row_layout.addWidget(self.date_edit, 1)
+        form.addRow(self._date_row)
+
+        self._weekday_row = QWidget()
+        weekday_layout = QHBoxLayout(self._weekday_row)
+        weekday_layout.setContentsMargins(0, 0, 0, 0)
+        weekday_layout.addWidget(QLabel("星期"))
+        self.weekday_combo = QComboBox()
+        self.weekday_combo.setObjectName("weekdayCombo")
+        for index, label in enumerate(["周一", "周二", "周三", "周四", "周五", "周六", "周日"]):
+            self.weekday_combo.addItem(label, index + 1)
+        weekday_layout.addWidget(self.weekday_combo)
+        weekday_layout.addStretch(1)
+        form.addRow(self._weekday_row)
+
+        self._repeat_end_row = QWidget()
+        repeat_layout = QHBoxLayout(self._repeat_end_row)
+        repeat_layout.setContentsMargins(0, 0, 0, 0)
+        repeat_layout.addWidget(QLabel("结束日"))
+        self.repeat_end_check = QCheckBox("设置结束日期")
+        self.repeat_end_check.setObjectName("repeatEndCheck")
+        self.repeat_end_check.toggled.connect(self._refresh_state)
+        self.repeat_end_edit = _make_date_edit("repeatEndEdit", QDate.currentDate().addMonths(1))
+        repeat_layout.addWidget(self.repeat_end_check)
+        repeat_layout.addWidget(self.repeat_end_edit)
+        repeat_layout.addStretch(1)
+        form.addRow(self._repeat_end_row)
 
         self._end_date_row = QWidget()
         row_layout = QHBoxLayout(self._end_date_row)
@@ -134,6 +175,18 @@ class ScheduleFormDialog(QDialog):
         end_row_layout.addStretch(1)
         form.addRow(self._end_reminder_row)
 
+        self._scope_row = QWidget()
+        scope_layout = QHBoxLayout(self._scope_row)
+        scope_layout.setContentsMargins(0, 0, 0, 0)
+        scope_layout.addWidget(QLabel("修改范围"))
+        self.scope_combo = QComboBox()
+        self.scope_combo.setObjectName("scopeCombo")
+        self.scope_combo.addItem("所有未来", "all_future")
+        self.scope_combo.addItem("仅本次", "once")
+        scope_layout.addWidget(self.scope_combo)
+        scope_layout.addStretch(1)
+        form.addRow(self._scope_row)
+
         layout.addLayout(form)
 
         self.error_label = QLabel("")
@@ -189,7 +242,21 @@ class ScheduleFormDialog(QDialog):
     def _apply_mode(self):
         self._end_date_row.setVisible(self._is_multi)
         self._end_reminder_row.setVisible(self._is_multi)
-        self.resize(560, 680 if self._is_multi else 600)
+        self._weekday_row.setVisible(self._is_weekly)
+        self._repeat_end_row.setVisible(self._is_weekly)
+        self._scope_row.setVisible(self._is_weekly and self._schedule_id is not None)
+        self._date_label.setText("生效起始日" if self._is_weekly else "日期")
+        if self._is_weekly:
+            if self._loaded is not None and self._loaded.weekday:
+                self.weekday_combo.setCurrentIndex(self._loaded.weekday - 1)
+            if self._loaded is None:
+                self.reminder_check.setChecked(True)
+            tomorrow = QDate.currentDate().addDays(1)
+            if self._loaded is None or self._loaded.start_date >= tomorrow.toString(
+                DATE_DISPLAY
+            ):
+                self.date_edit.setMinimumDate(tomorrow)
+        self.resize(560, 720 if self._is_weekly else (680 if self._is_multi else 600))
 
     def selected_date(self):
         return self.date_edit.date().toString(DATE_DISPLAY)
@@ -198,6 +265,14 @@ class ScheduleFormDialog(QDialog):
         if not self._is_multi:
             return self.selected_date()
         return self.end_date_edit.date().toString(DATE_DISPLAY)
+
+    def selected_weekday(self):
+        return self.weekday_combo.currentData()
+
+    def selected_repeat_end(self):
+        if not self._is_weekly or not self.repeat_end_check.isChecked():
+            return None
+        return self.repeat_end_edit.date().toString(DATE_DISPLAY)
 
     def selected_color_ids(self):
         return tuple(
@@ -214,8 +289,21 @@ class ScheduleFormDialog(QDialog):
             self.end_date_edit.setDate(self.date_edit.date())
 
     def _refresh_state(self):
-        start_text = self.selected_date()
         end_text = self.selected_end_date()
+        if self._is_weekly:
+            history = bool(self._loaded and self._loaded.is_history)
+            started = bool(self._loaded and self._loaded.start_date <= today_str())
+            self._start_passed = started
+            self.reminder_check.setEnabled(not history)
+            self.time_edit.setEnabled(not history and self.reminder_check.isChecked())
+            self.end_time_edit.setEnabled(False)
+            self.date_edit.setEnabled(not history and not started)
+            self.weekday_combo.setEnabled(not history and not started)
+            self.repeat_end_edit.setEnabled(self.repeat_end_check.isChecked())
+            self.end_date_edit.setEnabled(False)
+            return
+
+        start_text = self.selected_date()
         self._start_passed = start_text < today_str()
         history = end_text < today_str()
 
@@ -255,10 +343,14 @@ class ScheduleFormDialog(QDialog):
         view = self._service.get(self._schedule_id)
         if view is None:
             return
+        self._loaded = view
         self._is_multi = view.type == "multi"
+        self._is_weekly = view.type == "weekly"
         self._locked_history = view.is_history
         self.date_edit.setDate(QDate.fromString(view.start_date, DATE_DISPLAY))
         self.end_date_edit.setDate(QDate.fromString(view.end_date, DATE_DISPLAY))
+        if self._occur_date:
+            self.date_edit.setDate(QDate.fromString(self._occur_date, DATE_DISPLAY))
         self.name_edit.setText(view.name)
         self.content_edit.setPlainText(view.content)
         for color_id, button in self._color_buttons.items():
@@ -270,6 +362,16 @@ class ScheduleFormDialog(QDialog):
             self.end_time_edit.setTime(
                 QTime.fromString(view.remind_end_at[-5:], TIME_DISPLAY)
             )
+        if self._is_weekly:
+            if view.weekday:
+                self.weekday_combo.setCurrentIndex(view.weekday - 1)
+            if view.end_of_repeat:
+                self.repeat_end_check.setChecked(True)
+                self.repeat_end_edit.setDate(
+                    QDate.fromString(view.end_of_repeat, DATE_DISPLAY)
+                )
+            if self._occur_date:
+                self.scope_combo.setCurrentIndex(1)
 
     # ---------- 保存 / 删除 ----------
 
@@ -300,6 +402,8 @@ class ScheduleFormDialog(QDialog):
             remind_end_time=fields["remind_end_time"] if self._is_multi else "",
             start_date=self.selected_date(),
             end_date=self.selected_end_date() if self._is_multi else None,
+            weekday=self.selected_weekday() if self._is_weekly else None,
+            end_of_repeat=self.selected_repeat_end(),
         )
         result = self._service.create(ScheduleIn(**payload))
         if not result.ok and result.code == "REMIND_TIME_PASSED":
@@ -309,6 +413,8 @@ class ScheduleFormDialog(QDialog):
         return self._finish(result)
 
     def _update(self):
+        if self._is_weekly:
+            return self._update_weekly()
         fields = self._collect_fields()
         patch = SchedulePatch(
             name=fields["name"],
@@ -333,12 +439,48 @@ class ScheduleFormDialog(QDialog):
                 result = self._service.update(self._schedule_id, patch)
         return self._finish(result)
 
+    def _update_weekly(self):
+        fields = self._collect_fields()
+        scope = self.scope_combo.currentData() or "all_future"
+        patch = SchedulePatch(
+            name=fields["name"],
+            content=fields["content"],
+            color_ids=fields["color_ids"],
+            reminder_enabled=fields["reminder_enabled"],
+            remind_time=fields["remind_time"],
+        )
+        if scope == "once":
+            if self._occur_date and self.selected_date() != self._occur_date:
+                patch.occur_date = self.selected_date()
+            result = self._service.update(
+                self._schedule_id, patch, scope="once", occur_date=self._occur_date
+            )
+            return self._finish(result)
+
+        if self._loaded is not None:
+            if self.selected_date() != self._loaded.start_date:
+                patch.start_date = self.selected_date()
+            if self.selected_weekday() != self._loaded.weekday:
+                patch.weekday = self.selected_weekday()
+            if self.selected_repeat_end() != self._loaded.end_of_repeat:
+                patch.end_of_repeat = self.selected_repeat_end() or ""
+        result = self._service.update(self._schedule_id, patch, scope="all_future")
+        return self._finish(result)
+
     def delete(self):
         if self._schedule_id is None:
             return False
         if not self._confirm_delete():
             return False
-        result = self._service.delete(self._schedule_id)
+        scope = "all_future"
+        occur_date = None
+        if self._is_weekly:
+            scope = self.scope_combo.currentData() or "all_future"
+            if scope == "once":
+                occur_date = self._occur_date
+        result = self._service.delete(
+            self._schedule_id, scope=scope, occur_date=occur_date
+        )
         if not result.ok:
             self._show_error(result)
             return False
@@ -375,6 +517,10 @@ class ScheduleFormDialog(QDialog):
             "DATE_IMMUTABLE": self.date_edit,
             "DATE_IMMUTABLE_FOR_HISTORY": self.date_edit,
             "END_BEFORE_START": self.end_date_edit,
+            "START_DATE_TOO_EARLY": self.date_edit,
+            "WEEKDAY_INVALID": self.weekday_combo,
+            "OCCURRENCE_REQUIRED": self.scope_combo,
+            "OCCURRENCE_NOT_FOUND": self.scope_combo,
         }.get(result.code)
         if target is not None:
             target.setFocus()

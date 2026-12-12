@@ -174,6 +174,28 @@ class LedgerService:
         content = self._render(date_text, template, summary, sections, unparsed)
         return self._save(date_text, content, "llm", template_id)
 
+    # ---------- 手动录入（FR-13） ----------
+
+    def save_manual(self, date_text, content, template_id=None):
+        if parse_date(date_text) is None:
+            return Err("DATE_INVALID", "日期格式应为 YYYY-MM-DD")
+        text = (content or "").strip()
+        if not text:
+            return Err("CONTENT_REQUIRED", "台账内容不能为空")
+        return self._save(date_text, text + "\n", "manual", template_id)
+
+    def template_draft(self, date_text, template_id):
+        """手动录入的预填结构（沿用所选模板小节）。"""
+        template = self.get_template(template_id)
+        titles = template.section_titles() if template else []
+        lines = ["# 台账 %s" % date_text]
+        if template is not None:
+            lines.append("模板：%s" % template.name)
+        lines.extend(["", "> ", ""])
+        for title in titles:
+            lines.extend(["## %s" % title, "- ", ""])
+        return "\n".join(lines).rstrip() + "\n"
+
     # ---------- 文件提取 ----------
 
     def extract_files(self, date_text):

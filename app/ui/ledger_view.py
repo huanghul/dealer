@@ -24,6 +24,7 @@ class LedgerView(QWidget):
         self.setObjectName("ledgerView")
         self._context = context
         self._service = LedgerService(context.conn, context.config)
+        self._manual_mode = False
 
         self.date_edit = QDateEdit(QDate.currentDate())
         self.date_edit.setObjectName("ledgerDateEdit")
@@ -40,6 +41,20 @@ class LedgerView(QWidget):
         self.generate_button.setObjectName("generateLedgerButton")
         self.generate_button.clicked.connect(self.generate)
 
+        self.manual_button = QPushButton("手动录入")
+        self.manual_button.setObjectName("manualLedgerButton")
+        self.manual_button.clicked.connect(self.start_manual)
+
+        self.save_manual_button = QPushButton("保存台账")
+        self.save_manual_button.setObjectName("saveManualLedgerButton")
+        self.save_manual_button.clicked.connect(self.save_manual)
+        self.save_manual_button.setVisible(False)
+
+        self.cancel_manual_button = QPushButton("取消")
+        self.cancel_manual_button.setObjectName("cancelManualLedgerButton")
+        self.cancel_manual_button.clicked.connect(self.cancel_manual)
+        self.cancel_manual_button.setVisible(False)
+
         self.reload_button = QPushButton("刷新")
         self.reload_button.clicked.connect(self.reload)
 
@@ -50,6 +65,9 @@ class LedgerView(QWidget):
         header.addWidget(QLabel("模板"))
         header.addWidget(self.template_combo, 1)
         header.addWidget(self.generate_button)
+        header.addWidget(self.manual_button)
+        header.addWidget(self.save_manual_button)
+        header.addWidget(self.cancel_manual_button)
         header.addWidget(self.reload_button)
 
         self.status_label = QLabel("")
@@ -78,6 +96,7 @@ class LedgerView(QWidget):
         return self.template_combo.currentData()
 
     def reload(self):
+        self._set_manual_mode(False)
         ledger = self._service.get(self.selected_date())
         if ledger is None:
             self.preview.setPlainText("")
@@ -101,7 +120,10 @@ class LedgerView(QWidget):
 
         result = self._service.generate_llm(date_text, self.selected_template_id())
         if not result.ok:
-            self.status_label.setText("生成失败：%s" % result.message)
+            message = "生成失败：%s" % result.message
+            if result.code.startswith("LLM_") or result.code == "NO_PARSABLE_FILES":
+                message += "；可点击“手动录入”改用人工编辑"
+            self.status_label.setText(message)
             return result
         self.preview.setPlainText(result.value.content)
         counts = result.value.counts()
@@ -112,6 +134,55 @@ class LedgerView(QWidget):
                 "、".join("%s %d 条" % (title, count) for title, count in counts.items())
                 or "无",
             )
+        )
+        return result
+
+    # ---------- 手动录入与降级（FR-13） ----------
+
+    def _set_manual_mode(self, enabled):
+        self._manual_mode = enabled
+        self.preview.setReadOnly(not enabled)
+        self.manual_button.setVisible(not enabled)
+        self.save_manual_button.setVisible(enabled)
+        self.cancel_manual_button.setVisible(enabled)
+        self.generate_button.setEnabled(not enabled)
+        self.template_combo.setEnabled(not enabled)
+
+    def is_manual_mode(self):
+        return self._manual_mode
+
+    def start_manual(self):
+        existing = self._service.get(self.selected_date())
+        if existing is not None:
+            self.preview.setPlainText(existing.content)
+            self.status_label.setText("正在编辑当日台账（手动录入）")
+        else:
+            self.preview.setPlainText(
+                self._service.template_draft(
+                    self.selected_date(), self.selected_template_id()
+                )
+            )
+            self.status_label.setText("已按模板预填结构，补全内容后保存（手动录入）")
+        self._set_manual_mode(True)
+        return self.preview.toPlainText()
+
+    def cancel_manual(self):
+        self._set_manual_mode(False)
+        self.reload()
+
+    def save_manual(self):
+        result = self._service.save_manual(
+            self.selected_date(),
+            self.preview.toPlainText(),
+            self.selected_template_id(),
+        )
+        if not result.ok:
+            self.status_label.setText("保存失败：%s" % result.message)
+            return result
+        self._set_manual_mode(False)
+        self.preview.setPlainText(result.value.content)
+        self.status_label.setText(
+            "已保存（手动录入），最近更新：%s" % result.value.updated_at
         )
         return result
 

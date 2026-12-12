@@ -49,6 +49,11 @@ class MainWindow(QMainWindow):
         new_multi_action.triggered.connect(self.open_multi_schedule_form)
         file_menu.addAction(new_multi_action)
 
+        new_weekly_action = QAction("新建固定日程(&W)...", self)
+        new_weekly_action.setObjectName("newWeeklyScheduleAction")
+        new_weekly_action.triggered.connect(self.open_weekly_schedule_form)
+        file_menu.addAction(new_weekly_action)
+
         file_menu.addSeparator()
         quit_action = QAction("退出(&Q)", self)
         quit_action.setShortcut("Ctrl+Q")
@@ -91,13 +96,17 @@ class MainWindow(QMainWindow):
     def open_multi_schedule_form(self, schedule_id=None, default_date=None):
         return self._open_form("multi", schedule_id, default_date)
 
-    def _open_form(self, mode, schedule_id, default_date):
+    def open_weekly_schedule_form(self, schedule_id=None, default_date=None, occur_date=None):
+        return self._open_form("weekly", schedule_id, default_date, occur_date)
+
+    def _open_form(self, mode, schedule_id, default_date, occur_date=None):
         dialog = ScheduleFormDialog(
             self.context,
             schedule_id=schedule_id,
             default_date=default_date,
             parent=self,
             mode=mode,
+            occur_date=occur_date,
         )
         dialog.exec_()
         if dialog.saved_schedule is not None:

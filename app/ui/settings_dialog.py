@@ -1,6 +1,7 @@
 """设置对话框（T-02 颜色设置页；T-11 大模型配置页）。"""
 
 from PyQt5.QtWidgets import (
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -16,6 +17,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from app.services.autostart import AutostartService
 from app.services.backup_service import KEEP_BACKUPS, BackupService
 from app.services.color_service import MAX_MEANING_LENGTH, ColorService
 from app.services.ledger_service import LedgerService
@@ -386,8 +388,67 @@ class BackupSettingsTab(QWidget):
         return result
 
 
+class StartupSettingsTab(QWidget):
+    """开机自启（FR-15）：当前用户注册表 Run 键，登录后最小化到托盘。"""
+
+    def __init__(self, autostart=None, parent=None):
+        super().__init__(parent)
+        self._service = autostart or AutostartService()
+        self._build()
+        self.load()
+
+    def _build(self):
+        layout = QVBoxLayout(self)
+        tip = QLabel(
+            "勾选后登录 Windows 时自动启动“浙历”，并最小化到系统托盘（提醒继续生效）。"
+            "写入当前用户注册表，不需要管理员权限。"
+        )
+        tip.setWordWrap(True)
+        layout.addWidget(tip)
+
+        self.checkbox = QCheckBox("登录 Windows 时自动启动“浙历”")
+        self.checkbox.setObjectName("autostartCheck")
+        self.checkbox.stateChanged.connect(self.apply)
+        layout.addWidget(self.checkbox)
+
+        self.command_label = QLabel("")
+        self.command_label.setObjectName("autostartCommandLabel")
+        self.command_label.setWordWrap(True)
+        layout.addWidget(self.command_label)
+
+        self.status_label = QLabel("")
+        self.status_label.setObjectName("autostartStatusLabel")
+        self.status_label.setWordWrap(True)
+        layout.addWidget(self.status_label)
+        layout.addStretch(1)
+
+    def load(self):
+        registered = self._service.registered_command()
+        enabled = registered.ok and bool(registered.value)
+        self.checkbox.blockSignals(True)
+        self.checkbox.setChecked(enabled)
+        self.checkbox.blockSignals(False)
+        self.command_label.setText(
+            "登记命令：%s" % (registered.value or self._service.command)
+        )
+        return enabled
+
+    def apply(self, state=None):
+        enabled = bool(state) if state is not None else self.checkbox.isChecked()
+        result = self._service.set_enabled(enabled)
+        if not result.ok:
+            self.checkbox.blockSignals(True)
+            self.checkbox.setChecked(not enabled)
+            self.checkbox.blockSignals(False)
+            self.status_label.setText("设置失败：%s" % result.message)
+            return result
+        self.load()
+        self.status_label.setText("已开启开机自启" if enabled else "已关闭开机自启")
+        return result
+
+
 class SettingsDialog(QDialog):
-    def __init__(self, context, parent=None):
+    def __init__(self, context, parent=None, autostart=None):
         super().__init__(parent)
         self.setWindowTitle("设置")
         self.resize(560, 460)
@@ -397,6 +458,7 @@ class SettingsDialog(QDialog):
         self.llm_tab = LLMSettingsTab(context.config, self)
         self.template_tab = TemplateSettingsTab(context, self)
         self.backup_tab = BackupSettingsTab(context, self)
+        self.startup_tab = StartupSettingsTab(autostart, self)
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("settingsTabs")
@@ -404,6 +466,7 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(self.llm_tab, "大模型")
         self.tabs.addTab(self.template_tab, "台账模板")
         self.tabs.addTab(self.backup_tab, "备份")
+        self.tabs.addTab(self.startup_tab, "启动")
 
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         close_button = buttons.button(QDialogButtonBox.Close)

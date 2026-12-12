@@ -9,4 +9,5 @@ backup/
 build/
 dist/
 *.spec
+!zheli.spec
 .pytest_cache/

@@ -1,9 +1,16 @@
 """主窗口（T-06：中央区为完整月视图）。"""
 
-from PyQt5.QtWidgets import QAction, QMainWindow, QMessageBox, QTabWidget
+from PyQt5.QtWidgets import (
+    QAction,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QTabWidget,
+)
 
 from app.ui.list_view import ListView
 from app.ui.month_view import MonthView
+from app.ui.reminder_ui import ExpiredRemindersDialog
 from app.ui.schedule_form_dialog import ScheduleFormDialog
 from app.ui.settings_dialog import SettingsDialog
 
@@ -31,6 +38,49 @@ class MainWindow(QMainWindow):
 
         self._build_menus()
         self.statusBar().showMessage("数据目录：%s" % context.config.data_dir)
+
+        self.reminder_engine = None
+        self._tray = None
+        self._tray_tip_shown = False
+        self._expired_button = None
+
+    def attach_reminder_engine(self, engine, tray):
+        self.reminder_engine = engine
+        self._tray = tray
+        engine.reminderFired.connect(self._on_reminder_fired)
+
+    def show_expired_notice(self, count):
+        if not count:
+            return None
+        self._expired_button = QPushButton("已过期 %d 条 · 查看明细" % count)
+        self._expired_button.setObjectName("expiredNoticeButton")
+        self._expired_button.clicked.connect(self.show_expired_details)
+        self.statusBar().addPermanentWidget(self._expired_button)
+        self.statusBar().showMessage("启动时发现已过期 %d 条提醒，不再补发" % count, 15000)
+        return self._expired_button
+
+    def show_expired_details(self):
+        details = (
+            self.reminder_engine.expired_details() if self.reminder_engine else []
+        )
+        dialog = ExpiredRemindersDialog(details, self)
+        dialog.exec_()
+        return dialog
+
+    def _on_reminder_fired(self, schedule_id, name, remind_at):
+        self.statusBar().showMessage("提醒：%s %s" % (name, remind_at), 10000)
+
+    def closeEvent(self, event):
+        if self._tray is not None and self._tray.is_available():
+            event.ignore()
+            self.hide()
+            if not self._tray_tip_shown:
+                self._tray.tray.showMessage(
+                    "浙历", "已最小化到系统托盘，提醒继续生效"
+                )
+                self._tray_tip_shown = True
+            return
+        super().closeEvent(event)
 
     def _build_menus(self):
         file_menu = self.menuBar().addMenu("文件(&F)")
@@ -120,11 +170,15 @@ class MainWindow(QMainWindow):
         )
         dialog.exec_()
         if dialog.saved_schedule is not None:
+            if self.reminder_engine is not None:
+                self.reminder_engine.invalidate(dialog.saved_schedule.id)
             self.refresh_all()
             self.statusBar().showMessage(
                 "已保存日程：%s" % dialog.saved_schedule.name, 5000
             )
         elif dialog.deleted:
+            if self.reminder_engine is not None and schedule_id is not None:
+                self.reminder_engine.invalidate(schedule_id)
             self.refresh_all()
             self.statusBar().showMessage("日程已删除", 5000)
         return dialog

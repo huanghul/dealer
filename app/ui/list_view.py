@@ -102,6 +102,7 @@ class ListView(QWidget):
             keyword=self.keyword_edit.text(),
             color_ids=self.selected_color_ids() or None,
         )
+        self._expired_ids = self._service.expired_reminder_schedule_ids()
         self._fill_table()
         self.count_label.setText("共 %d 条" % len(self._views))
         return self._views
@@ -128,6 +129,8 @@ class ListView(QWidget):
             remind = view.remind_at
             if len(remind) > 5:
                 remind = remind[-5:]
+            if remind and view.id in getattr(self, "_expired_ids", ()): 
+                remind = "%s（已过期）" % remind
             self.table.setItem(row, 3, QTableWidgetItem(remind or "—"))
             color_item = QTableWidgetItem("")
             color_item.setIcon(self._color_icon(view))

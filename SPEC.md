@@ -1,6 +1,6 @@
 # "浙历"——日程管理工具需求规格说明书
 
-- 版本：v0.4.8（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
+- 版本：v0.4.9（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
 - 日期：2026-12-12
 - 依据：check.md 协作约定；需求澄清对话记录；v0.4 审查修订
 
@@ -175,6 +175,14 @@
     提醒时刻与设置值误差 ≤ 5 秒。
   - TC-07.2：Given 程序未运行期间错过的提醒，When 启动程序，Then 不弹迟到提醒，
     提示"已过期 N 条"，点击"查看明细"可在对话框中看到对应条目。
+- FR-07.5 实现细则（v0.4.9）：
+  - 物化窗口为未来 7 天；启动时与每日 00:05 各物化一次；固定日程按每周出现次
+    逐条入队，已删除的"仅本次"不入队。
+  - 日程提醒被编辑或日程被删除时，删除该日程的 pending 行并重新物化。
+  - 扫描器整分对齐、每分钟一次；到点（容差 60 秒）置 fired 并发托盘气泡 +
+    应用内弹窗（无提示音）；超出 60 秒的 pending 置 expired 且不补发。
+  - 启动清扫返回"已过期 N 条"，主窗口状态栏显示提示与"查看明细"按钮，
+    点击弹出过期提醒只读列表；托盘不可用时窗口按普通方式关闭。
 
 ### FR-08 颜色管理
 - 固定 8 个颜色，色值不可增删改；用户可为每色自定义含义文本（≤20 字，默认空）。
@@ -390,7 +398,7 @@ CREATE TABLE reminder_log (
 | ScheduleService | occurrences | `occurrences(start, end) -> list[ScheduleView]` | weekly 展开为逐次出现并应用"仅本次"例外 |
 | ColorService | list/update_meaning | `list() -> list[Color]`；`update_meaning(color_id, meaning) -> Result[list[Color]]` | 含义 >20 字 → `Err('MEANING_TOO_LONG')`；未知颜色 → `Err('COLOR_NOT_FOUND')`；不提供增删颜色 |
 | ConflictChecker | check | `check_input(type, start_date, end_date?, weekday?, remind_start_time, remind_end_time?, end_of_repeat?, exclude_id?) -> list[Conflict]`；`check_points(points, exclude_id?)` | 比较提醒时刻，跨类型；返回冲突列表但不阻止保存 |
-| ReminderEngine | start/stop | `start(); stop()` | 到点回调 `on_due(schedule, remind_at)` |
+| ReminderEngine | start/stop | `start() -> expired_count; stop(); scan_once(now?); materialize(now?); startup_sweep(now?)` | 到点信号 `reminderFired(schedule_id, name, remind_at)` |
 | FileService | upload | `upload(date, dir_name, paths: list[str]) -> Result[list[FileRecord]]` | 超限→`Err('FILE_TOO_LARGE')` |
 | FileService | list_by_date | `list_by_date(date) -> list[FileRecord]` | — |
 | LedgerService | generate_llm | `generate_llm(date) -> Result[Ledger]` | LLM 失败→`Err('LLM_UNAVAILABLE')`，前端引导降级 |
@@ -497,6 +505,9 @@ v0.4.7（2026-12-12）：补充 FR-05.1 列表筛选细则（关键词模糊匹�
 固定日程以基础记录展示）；list 契约对齐实际签名。
 v0.4.8（2026-12-12）：补充 FR-06.1 冲突检测细则（提醒时刻为基准、固定日程展开上限、
 编辑排除自身、确认后仍保存）；ConflictChecker 契约对齐实际签名。
+v0.4.9（2026-12-12）：补充 FR-07.5 提醒引擎实现细则（物化窗口 7 天、整分对齐每分钟
+扫描、每日 00:05 物化、编辑后重物化、60 秒容差、过期明细对话框、托盘最小化与退出）；
+ReminderEngine 契约对齐实际签名。
 - NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
   结束提醒可改
 - NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖

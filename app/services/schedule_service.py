@@ -136,6 +136,28 @@ class ScheduleService:
             ),
         )
 
+    def reminder_points(self, range_start, range_end):
+        """区间内的提醒时刻：[(schedule_id, 'YYYY-MM-DD HH:MM')]，weekly 已应用例外。"""
+        points = []
+        rows = self._conn.execute(
+            "SELECT id, remind_start, remind_end FROM schedule"
+            " WHERE reminder_enabled = 1 AND type IN ('single', 'multi')"
+        ).fetchall()
+        for row in rows:
+            for text in (row["remind_start"], row["remind_end"]):
+                if text and range_start <= text[:10] <= range_end:
+                    points.append((row["id"], text))
+        for view in self.occurrences(range_start, range_end):
+            if view.remind_at:
+                points.append((view.id, view.remind_at))
+        return points
+
+    def expired_reminder_schedule_ids(self):
+        rows = self._conn.execute(
+            "SELECT DISTINCT schedule_id FROM reminder_log WHERE status = 'expired'"
+        ).fetchall()
+        return {row["schedule_id"] for row in rows}
+
     def list_overlapping(self, range_start, range_end):
         """与区间有交集的日程；weekly 展开为逐次出现（月视图色带渲染用）。"""
         rows = self._conn.execute(

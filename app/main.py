@@ -8,7 +8,10 @@ from PyQt5.QtWidgets import QApplication, QMessageBox
 from app.bootstrap import bootstrap
 from app.config import ConfigError
 from app.db.database import DatabaseError
+from app.services.reminder_engine import ReminderEngine
+from app.services.schedule_service import ScheduleService
 from app.ui.main_window import MainWindow
+from app.ui.reminder_ui import TrayNotifier
 
 
 def create_application(argv=None):
@@ -25,9 +28,23 @@ def main(argv=None):
     except (ConfigError, DatabaseError) as exc:
         QMessageBox.critical(None, "启动失败", str(exc))
         return 2
+
     window = MainWindow(context)
+    notifier = TrayNotifier(app, window)
+    engine = ReminderEngine(ScheduleService(context.conn), notifier=notifier.notify)
+    window.attach_reminder_engine(engine, notifier)
+
+    tray_available = notifier.show()
+    if tray_available:
+        app.setQuitOnLastWindowClosed(False)
+
+    expired = engine.start()
+    window.show_expired_notice(expired)
+
     window.show()
     exit_code = app.exec_()
+    engine.stop()
+    notifier.hide()
     context.close()
     return exit_code
 

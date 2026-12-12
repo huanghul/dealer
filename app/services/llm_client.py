@@ -79,6 +79,29 @@ class LLMClient:
             model_name = str(data.get("model") or "")
         return Ok(model_name or self._config.model)
 
+    # ---------- 对话 ----------
+
+    def chat(self, messages, max_tokens=None):
+        if not self._config.is_configured():
+            return Err("LLM_NOT_CONFIGURED", "请先在设置中填写大模型配置")
+        payload = {
+            "model": self._config.model,
+            "messages": messages,
+            "max_tokens": int(max_tokens or self._config.max_tokens),
+            "stream": False,
+        }
+        result = self._post(payload)
+        if not result.ok:
+            return result
+        data = result.value
+        try:
+            content = data["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            return Err("LLM_BAD_RESPONSE", "响应缺少 choices/message 内容")
+        if not isinstance(content, str):
+            return Err("LLM_BAD_RESPONSE", "响应内容不是文本")
+        return Ok(content)
+
     # ---------- 内部 ----------
 
     def _post(self, payload):

@@ -1,6 +1,6 @@
 # "浙历"——日程管理工具需求规格说明书
 
-- 版本：v0.4.11（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
+- 版本：v0.4.12（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
 - 日期：2026-12-12
 - 依据：check.md 协作约定；需求澄清对话记录；v0.4 审查修订
 
@@ -249,6 +249,17 @@
   - TC-12.1：Given 当日已上传文件若干，When 点击"生成台账"，Then 生成当日台账文本，
     四类计数与文件实际内容一致（人工核对样例）。
   - TC-12.2：When LLM 返回内容与固定结构不符，Then 解析失败并报错，不生成残缺台账。
+- FR-12.6 实现细则（v0.4.12）：
+  - prompt：system 固定包含"仅整理已有内容、不得虚构、不得新增结论"；user 给出模板
+    小节标题清单与当日文件内容。
+  - 固定结构：模型必须输出 JSON `{"summary": 文本, "sections": [{"title": 小节,
+    "items": [条目]}]}`，title 必须且只能取自模板小节；否则按结构不符处理。
+  - 解析失败（非 JSON / 缺字段 / 小节不符）→ `LEDGER_FORMAT_ERROR`，不落盘、
+    不覆盖既有台账；LLM 调用失败原样透出（`LLM_*`），由前端引导手动录入。
+  - 落盘：`<数据目录>/ledgers/YYYY-MM-DD.md`（UTF-8），按小节渲染并标注"（N 条）"，
+    计数取条目实际条数；未解析文件在文末"未解析文件"小节列出。
+  - 模板：首次使用自动内置四种（各含 4 个小节，占位结构），T-16 提供编辑与正式内容。
+  - 重新生成＝覆盖当日台账（每天至多一条记录），界面须先确认覆盖。
 
 ### FR-13 台账（手动与降级）
 - LLM 未配置或调用失败时，用户可手动新增、编辑、查看台账。
@@ -416,7 +427,8 @@ CREATE TABLE reminder_log (
 | FileService | upload | `upload(date, dir_name, paths: list[str]) -> Result[list[FileRecord]]` | 超限→`Err('FILE_TOO_LARGE')`；目录名非法→`Err('DIR_NAME_INVALID')`；整批校验通过才落盘 |
 | FileService | list_dirs | `list_dirs(date) -> list[str]` | 某日已有目录名 |
 | FileService | list_by_date | `list_by_date(date) -> list[FileRecord]` | — |
-| LedgerService | generate_llm | `generate_llm(date) -> Result[Ledger]` | LLM 失败→`Err('LLM_UNAVAILABLE')`，前端引导降级 |
+| LedgerService | generate_llm | `generate_llm(date, template_id) -> Result[LedgerView]` | LLM 失败→`Err('LLM_*')`；结构不符→`Err('LEDGER_FORMAT_ERROR')`；无可解析内容→`Err('NO_PARSABLE_FILES')` |
+| LedgerService | list_templates | `list_templates() -> list[LedgerTemplate]`；`get_template(id)` | 首次调用自动内置四种模板 |
 | LedgerService | save_manual | `save_manual(date, content) -> Result[Ledger]` | — |
 | LLMClient | test_connection | `test_connection() -> Result[model_name]` | 超时/HTTP/不可达/格式错误均透出原因 |
 | BackupService | run | `run() -> Result[zip_path]` | IO 错误透出 |
@@ -527,6 +539,8 @@ v0.4.10（2026-12-12）：补充 FR-10.1 文件管理细则（目录名规则、
 同名序号、sha256 记录）；FileService 契约补 list_dirs。
 v0.4.11（2026-12-12）：补充 FR-11.1 大模型配置细则（校验规则、试探请求、错误码与
 文案、密钥保存位置）；§6 的 LLMConfig.test 改为 LLMClient.test_connection。
+v0.4.12（2026-12-12）：补充 FR-12.6 台账生成细则（prompt 约束、JSON 结构契约、
+失败不落盘、落盘路径与计数口径、模板占位与覆盖确认）；LedgerService 契约对齐。
 - NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
   结束提醒可改
 - NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖

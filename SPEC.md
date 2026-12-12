@@ -1,6 +1,6 @@
 # "浙历"——日程管理工具需求规格说明书
 
-- 版本：v0.4（逻辑漏洞修订版；修订记录见第 12 节）
+- 版本：v0.4.1（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
 - 日期：2026-12-12
 - 依据：check.md 协作约定；需求澄清对话记录；v0.4 审查修订
 
@@ -384,17 +384,23 @@ CREATE TABLE reminder_log (
 
 ### 8.1 测试策略
 - 单元测试（pytest）：服务层全部方法、规则引擎（历史判定/冲突/重复展开）
+- 自测模块（selfcheck）：每个任务交付一个自测脚本，位于 tests/selfcheck/，
+  命名 t{任务号}_selfcheck.py（如 t03_selfcheck.py）；以临时数据目录运行真实
+  服务层流程，覆盖该任务可自动化的验收点，逐项输出 PASS/FAIL，任一 FAIL
+  退出码非 0；GUI 交互类验收点仍走手动验收，不自测脚本替代
 - 手动验收：GUI 交互类 TC（按第 3 节逐条执行并留截图记录于 docs/acceptance/）
 
 ### 8.2 测试命令
 ```
-pytest tests -q                 # 全量单元测试
-pytest tests/test_rules.py -q   # 规则引擎
+pytest tests -q                       # 全量单元测试
+pytest tests/test_rules.py -q         # 规则引擎
 pytest tests/test_services.py -q
+python -m tests.selfcheck.run_all     # 全量自测（聚合各任务自测模块，全部 PASS 退出码才为 0）
 ```
 
 ### 8.3 Definition of Done（每个任务）
-1. 代码 + 单元测试通过（pytest 全绿）
+1. 代码 + 单元测试 + 自测模块全部通过（pytest 与 selfcheck 全绿）；
+   未通过不得开始下一任务
 2. 对应 TC 手动执行通过并留痕
 3. SPEC.md 如有变更同步更新
 4. 单任务单提交，提交信息 `[T-xx] 简述`
@@ -442,6 +448,8 @@ weekly 提醒时刻存 HH:MM；新增提醒队列物化机制（FR-07.4）；新
 （改文件页告警条）；汇总文件名加时间戳；备份含外部配置且保留 30 份；
 stored_path 改相对路径；明确冲突检测参与范围与"仅本次"可改字段；删除
 created_by；任务重编号（打包=T-16）。
+v0.4.1（2026-12-12）：新增任务自测模块（selfcheck）约定（8.1/8.2/8.3），
+作为进入下一任务的硬性门禁。
 - NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
   结束提醒可改
 - NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖

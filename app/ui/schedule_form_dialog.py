@@ -1,4 +1,4 @@
-"""单日日程表单（FR-01）。"""
+"""日程表单：单日与多日（FR-01、FR-02）。"""
 
 from PyQt5.QtCore import QDate, QTime, Qt
 from PyQt5.QtWidgets import (
@@ -26,28 +26,43 @@ DATE_DISPLAY = "yyyy-MM-dd"
 TIME_DISPLAY = "HH:mm"
 
 
-class ScheduleFormDialog(QDialog):
-    """新建/编辑单日日程；历史日程自动锁定提醒与日期。"""
+def _make_date_edit(object_name, initial):
+    edit = QDateEdit()
+    edit.setObjectName(object_name)
+    edit.setCalendarPopup(True)
+    edit.setDisplayFormat(DATE_DISPLAY)
+    edit.setDateRange(QDate(1900, 1, 1), QDate(2100, 12, 31))
+    edit.setDate(initial)
+    return edit
 
-    def __init__(self, context, schedule_id=None, default_date=None, parent=None):
+
+class ScheduleFormDialog(QDialog):
+    """mode='single' 仅日期；mode='multi' 追加结束日期与结束提醒。"""
+
+    def __init__(
+        self, context, schedule_id=None, default_date=None, parent=None, mode="single"
+    ):
         super().__init__(parent)
         self._service = ScheduleService(context.conn)
         self._color_service = ColorService(context.conn)
         self._schedule_id = schedule_id
         self._color_buttons = {}
         self._locked_history = False
+        self._is_multi = mode == "multi"
         self.saved_schedule = None
         self.deleted = False
 
         self.setObjectName("scheduleFormDialog")
         self.setWindowTitle("新建日程" if schedule_id is None else "编辑日程")
-        self.resize(560, 640)
+        self.resize(560, 680)
         self._build()
 
         if default_date is not None:
             self.date_edit.setDate(QDate.fromString(str(default_date), DATE_DISPLAY))
+            self.end_date_edit.setDate(self.date_edit.date())
         if schedule_id is not None:
             self._load_schedule()
+        self._apply_mode()
         self._refresh_state()
 
     # ---------- 构建 ----------
@@ -56,14 +71,19 @@ class ScheduleFormDialog(QDialog):
         layout = QVBoxLayout(self)
         form = QFormLayout()
 
-        self.date_edit = QDateEdit()
-        self.date_edit.setObjectName("dateEdit")
-        self.date_edit.setCalendarPopup(True)
-        self.date_edit.setDisplayFormat(DATE_DISPLAY)
-        self.date_edit.setDateRange(QDate(1900, 1, 1), QDate(2100, 12, 31))
-        self.date_edit.setDate(QDate.currentDate())
+        self.date_edit = _make_date_edit("dateEdit", QDate.currentDate())
         self.date_edit.dateChanged.connect(self._refresh_state)
+        self.date_edit.dateChanged.connect(self._sync_end_date_minimum)
         form.addRow("日期", self.date_edit)
+
+        self._end_date_row = QWidget()
+        row_layout = QHBoxLayout(self._end_date_row)
+        row_layout.setContentsMargins(0, 0, 0, 0)
+        row_layout.addWidget(QLabel("结束日期"))
+        self.end_date_edit = _make_date_edit("endDateEdit", QDate.currentDate())
+        self.end_date_edit.dateChanged.connect(self._refresh_state)
+        row_layout.addWidget(self.end_date_edit, 1)
+        form.addRow(self._end_date_row)
 
         self.name_edit = QLineEdit()
         self.name_edit.setObjectName("nameEdit")
@@ -100,7 +120,19 @@ class ScheduleFormDialog(QDialog):
         reminder_layout.addWidget(self.reminder_check)
         reminder_layout.addWidget(self.time_edit)
         reminder_layout.addStretch(1)
-        form.addRow("提醒", reminder_row)
+        form.addRow("开始提醒", reminder_row)
+
+        self._end_reminder_row = QWidget()
+        end_row_layout = QHBoxLayout(self._end_reminder_row)
+        end_row_layout.setContentsMargins(0, 0, 0, 0)
+        end_row_layout.addWidget(QLabel("结束提醒"))
+        self.end_time_edit = QTimeEdit()
+        self.end_time_edit.setObjectName("endTimeEdit")
+        self.end_time_edit.setDisplayFormat(TIME_DISPLAY)
+        self.end_time_edit.setTime(QTime(18, 0))
+        end_row_layout.addWidget(self.end_time_edit)
+        end_row_layout.addStretch(1)
+        form.addRow(self._end_reminder_row)
 
         layout.addLayout(form)
 
@@ -154,25 +186,57 @@ class ScheduleFormDialog(QDialog):
 
     # ---------- 状态 ----------
 
+    def _apply_mode(self):
+        self._end_date_row.setVisible(self._is_multi)
+        self._end_reminder_row.setVisible(self._is_multi)
+        self.resize(560, 680 if self._is_multi else 600)
+
     def selected_date(self):
         return self.date_edit.date().toString(DATE_DISPLAY)
 
+    def selected_end_date(self):
+        if not self._is_multi:
+            return self.selected_date()
+        return self.end_date_edit.date().toString(DATE_DISPLAY)
+
     def selected_color_ids(self):
         return tuple(
-            color_id for color_id in sorted(self._color_buttons) if self._color_buttons[color_id].isChecked()
+            color_id
+            for color_id in sorted(self._color_buttons)
+            if self._color_buttons[color_id].isChecked()
         )
 
+    def _sync_end_date_minimum(self):
+        if not self._is_multi:
+            return
+        self.end_date_edit.setMinimumDate(self.date_edit.date())
+        if self.end_date_edit.date() < self.date_edit.date():
+            self.end_date_edit.setDate(self.date_edit.date())
+
     def _refresh_state(self):
-        history = self.selected_date() < today_str()
+        start_text = self.selected_date()
+        end_text = self.selected_end_date()
+        self._start_passed = start_text < today_str()
+        history = end_text < today_str()
+
         if history:
             self.reminder_check.setChecked(False)
         self.reminder_check.setEnabled(not history)
-        self.time_edit.setEnabled(not history and self.reminder_check.isChecked())
-        self.date_edit.setEnabled(not self._locked_history)
+        self.time_edit.setEnabled(
+            not history and not self._start_passed and self.reminder_check.isChecked()
+        )
+        self.end_time_edit.setEnabled(not history and self.reminder_check.isChecked())
+        self.date_edit.setEnabled(not self._locked_history and not self._start_passed)
+        self.end_date_edit.setEnabled(not self._locked_history and not self._start_passed)
+
         if history:
-            self.reminder_check.setToolTip("历史日期不能设置提醒")
+            self.reminder_check.setToolTip("历史日程不能设置提醒")
+        elif self._start_passed:
+            self.time_edit.setToolTip("起始日已过，开始提醒不再生效")
+            self.reminder_check.setToolTip("")
         else:
             self.reminder_check.setToolTip("")
+            self.time_edit.setToolTip("开始提醒时刻（仅在起始日提醒）")
 
     def _on_content_changed(self):
         text = self.content_edit.toPlainText()
@@ -191,8 +255,10 @@ class ScheduleFormDialog(QDialog):
         view = self._service.get(self._schedule_id)
         if view is None:
             return
+        self._is_multi = view.type == "multi"
         self._locked_history = view.is_history
         self.date_edit.setDate(QDate.fromString(view.start_date, DATE_DISPLAY))
+        self.end_date_edit.setDate(QDate.fromString(view.end_date, DATE_DISPLAY))
         self.name_edit.setText(view.name)
         self.content_edit.setPlainText(view.content)
         for color_id, button in self._color_buttons.items():
@@ -200,6 +266,10 @@ class ScheduleFormDialog(QDialog):
         self.reminder_check.setChecked(view.reminder_enabled)
         if view.remind_at:
             self.time_edit.setTime(QTime.fromString(view.remind_at[-5:], TIME_DISPLAY))
+        if view.remind_end_at:
+            self.end_time_edit.setTime(
+                QTime.fromString(view.remind_end_at[-5:], TIME_DISPLAY)
+            )
 
     # ---------- 保存 / 删除 ----------
 
@@ -209,42 +279,57 @@ class ScheduleFormDialog(QDialog):
             return self._create()
         return self._update()
 
+    def _collect_fields(self):
+        return {
+            "name": self.name_edit.text(),
+            "content": self.content_edit.toPlainText(),
+            "color_ids": self.selected_color_ids(),
+            "reminder_enabled": self.reminder_check.isChecked(),
+            "remind_time": self.time_edit.time().toString(TIME_DISPLAY),
+            "remind_end_time": self.end_time_edit.time().toString(TIME_DISPLAY),
+        }
+
     def _create(self):
         fields = self._collect_fields()
-        result = self._service.create(
-            ScheduleIn(start_date=self.selected_date(), **fields)
+        payload = dict(
+            name=fields["name"],
+            content=fields["content"],
+            color_ids=fields["color_ids"],
+            reminder_enabled=fields["reminder_enabled"],
+            remind_time=fields["remind_time"],
+            remind_end_time=fields["remind_end_time"] if self._is_multi else "",
+            start_date=self.selected_date(),
+            end_date=self.selected_end_date() if self._is_multi else None,
         )
+        result = self._service.create(ScheduleIn(**payload))
         if not result.ok and result.code == "REMIND_TIME_PASSED":
             if self._ask_save_without_reminder(result.message):
-                fields["reminder_enabled"] = False
-                fields["remind_time"] = ""
-                result = self._service.create(
-                    ScheduleIn(start_date=self.selected_date(), **fields)
-                )
+                payload["reminder_enabled"] = False
+                result = self._service.create(ScheduleIn(**payload))
         return self._finish(result)
 
     def _update(self):
         fields = self._collect_fields()
-        if self._locked_history:
-            patch = SchedulePatch(
-                name=fields["name"],
-                content=fields["content"],
-                color_ids=fields["color_ids"],
-            )
-        else:
-            patch = SchedulePatch(
-                name=fields["name"],
-                content=fields["content"],
-                color_ids=fields["color_ids"],
-                reminder_enabled=fields["reminder_enabled"],
-                remind_time=fields["remind_time"],
-                start_date=self.selected_date(),
-            )
+        patch = SchedulePatch(
+            name=fields["name"],
+            content=fields["content"],
+            color_ids=fields["color_ids"],
+        )
+        if not self._locked_history:
+            patch.reminder_enabled = fields["reminder_enabled"]
+            if self._is_multi:
+                patch.remind_end_time = fields["remind_end_time"]
+            if not getattr(self, "_start_passed", False):
+                patch.remind_time = fields["remind_time"]
+        if not self._locked_history and not getattr(self, "_start_passed", False):
+            patch.start_date = self.selected_date()
+            if self._is_multi:
+                patch.end_date = self.selected_end_date()
+
         result = self._service.update(self._schedule_id, patch)
         if not result.ok and result.code == "REMIND_TIME_PASSED":
             if self._ask_save_without_reminder(result.message):
                 patch.reminder_enabled = False
-                patch.remind_time = ""
                 result = self._service.update(self._schedule_id, patch)
         return self._finish(result)
 
@@ -260,15 +345,6 @@ class ScheduleFormDialog(QDialog):
         self.deleted = True
         self.accept()
         return True
-
-    def _collect_fields(self):
-        return {
-            "name": self.name_edit.text(),
-            "content": self.content_edit.toPlainText(),
-            "color_ids": self.selected_color_ids(),
-            "reminder_enabled": self.reminder_check.isChecked(),
-            "remind_time": self.time_edit.time().toString(TIME_DISPLAY),
-        }
 
     # ---------- 反馈 ----------
 
@@ -296,7 +372,9 @@ class ScheduleFormDialog(QDialog):
             "REMINDER_NOT_ALLOWED_FOR_HISTORY": self.reminder_check,
             "REMINDER_IMMUTABLE": self.reminder_check,
             "DATE_INVALID": self.date_edit,
+            "DATE_IMMUTABLE": self.date_edit,
             "DATE_IMMUTABLE_FOR_HISTORY": self.date_edit,
+            "END_BEFORE_START": self.end_date_edit,
         }.get(result.code)
         if target is not None:
             target.setFocus()

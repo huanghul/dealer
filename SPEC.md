@@ -1,6 +1,6 @@
 # "浙历"——日程管理工具需求规格说明书
 
-- 版本：v0.4.3（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
+- 版本：v0.4.4（逻辑漏洞修订版 + 自测约定；修订记录见第 12 节）
 - 日期：2026-12-12
 - 依据：check.md 协作约定；需求澄清对话记录；v0.4 审查修订
 
@@ -83,6 +83,13 @@
   - TC-02.2：When 尝试将开始提醒时刻设为非起始日日期，Then 表单校验拒绝
     （提交按钮禁用或校验报错）。
   - TC-02.3：Given end < start，When 保存，Then 校验报错"结束日期不能早于开始日期"。
+- FR-02.4 实现细则（v0.4.4）：
+  - 起始日已过（start < 今天）时创建多日日程，开始提醒不落库（历史提醒不触发），
+    仅结束提醒生效；已开始（start < 今天）的多日日程不可再改日期。
+  - 结束日期早于开始日期 → `Err('END_BEFORE_START')`，
+    文案"结束日期不能早于开始日期"。
+  - 开始/结束提醒仅接受 HH:MM，日期由起止日期强制绑定，传入其它日期即
+    `Err('REMIND_TIME_INVALID')`。
 
 ### FR-03 固定每周工作日日程
 - FR-03.1 创建：仅可选未来日期（生效起始日 ≥ 明天）；选择星期几（如周一）；
@@ -358,6 +365,7 @@ CREATE TABLE reminder_log (
 | ScheduleService | delete | `delete(id, scope) -> Result` | — |
 | ScheduleService | list | `list(filter: {keyword?, color_ids?, month?}) -> list[ScheduleView]` | — |
 | ScheduleService | list_by_date | `list_by_date(date) -> list[ScheduleView]` | 当日全部单日日程，按提醒时刻排序 |
+| ScheduleService | list_overlapping | `list_overlapping(start, end) -> list[ScheduleView]` | 与区间有交集的日程，月视图色带渲染用 |
 | ColorService | list/update_meaning | `list() -> list[Color]`；`update_meaning(color_id, meaning) -> Result[list[Color]]` | 含义 >20 字 → `Err('MEANING_TOO_LONG')`；未知颜色 → `Err('COLOR_NOT_FOUND')`；不提供增删颜色 |
 | ConflictChecker | check | `check(schedule) -> list[Conflict]` | 比较提醒时刻，跨类型 |
 | ReminderEngine | start/stop | `start(); stop()` | 到点回调 `on_due(schedule, remind_at)` |
@@ -456,6 +464,9 @@ v0.4.2（2026-12-12）：补充 ColorService 契约行（FR-08 实现所需，�
 明确 color.meaning 种子值为空串。
 v0.4.3（2026-12-12）：补充 ScheduleService.list_by_date 与 SchedulePatch.start_date
 （对应 FR-01.3"未来日程全字段可改"与月视图当日查询）。
+v0.4.4（2026-12-12）：补充 FR-02.4 多日实现细则（起始日已过时开始提醒不落库、
+已开始日程不可改日期、END_BEFORE_START 与 REMIND_TIME_INVALID 错误码）；
+补充 ScheduleService.list_overlapping 契约。
 - NQ1：跨"过去→未来"多日日程——名称/事项/颜色可改，开始提醒不可改，
   结束提醒可改
 - NQ2：台账汇总按时间范围命名保存，可反复生成，互不覆盖

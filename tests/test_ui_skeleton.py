@@ -1,7 +1,32 @@
 """界面骨架测试（T-01 仅校验外壳可构造）。"""
 
+from PyQt5.QtWidgets import QAction
+
 from app.bootstrap import bootstrap
 from app.ui.main_window import WINDOW_TITLE, MainWindow
+
+
+class _FakeScheduleFormDialog:
+    instances = []
+
+    def __init__(
+        self,
+        context,
+        schedule_id=None,
+        default_date=None,
+        parent=None,
+        mode="single",
+        occur_date=None,
+    ):
+        self.schedule_id = schedule_id
+        self.default_date = default_date
+        self.mode = mode
+        self.saved_schedule = None
+        self.deleted = False
+        _FakeScheduleFormDialog.instances.append(self)
+
+    def exec_(self):
+        return 0
 
 
 def test_main_window_constructs_with_expected_shell(qapp, isolated_data_dir, tmp_path):
@@ -18,3 +43,31 @@ def test_main_window_constructs_with_expected_shell(qapp, isolated_data_dir, tmp
             window.close()
     finally:
         context.close()
+
+
+def test_new_schedule_actions_open_create_form(
+    qapp, isolated_data_dir, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        "app.ui.main_window.ScheduleFormDialog", _FakeScheduleFormDialog
+    )
+    _FakeScheduleFormDialog.instances = []
+    context = bootstrap(tmp_path / "config.local.json")
+    try:
+        window = MainWindow(context)
+        try:
+            for object_name in (
+                "newScheduleAction",
+                "newMultiScheduleAction",
+                "newWeeklyScheduleAction",
+            ):
+                window.findChild(QAction, object_name).trigger()
+        finally:
+            window.close()
+    finally:
+        context.close()
+
+    assert [
+        (dialog.schedule_id, dialog.mode)
+        for dialog in _FakeScheduleFormDialog.instances
+    ] == [(None, "single"), (None, "multi"), (None, "weekly")]

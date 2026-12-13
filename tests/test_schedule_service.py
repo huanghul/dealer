@@ -38,14 +38,14 @@ def count(service):
 
 
 def test_create_single_day_schedule(service):
-    result = make(service, color_ids=(1, 3))
+    result = make(service, color_ids=(1,))
 
     assert result.ok
     view = result.value
     assert view.type == "single"
     assert view.start_date == day(1)
     assert view.end_date == day(1)
-    assert view.color_ids == (1, 3)
+    assert view.color_ids == (1,)
     assert view.is_history is False
     assert count(service) == 1
 
@@ -92,7 +92,15 @@ def test_unknown_color_is_rejected(service):
 
 
 def test_duplicate_colors_are_deduplicated(service):
-    assert make(service, color_ids=(2, 2, 5)).value.color_ids == (2, 5)
+    assert make(service, color_ids=(2, 2)).value.color_ids == (2,)
+
+
+def test_multiple_colors_are_rejected(service):
+    result = make(service, color_ids=(1, 3))
+
+    assert not result.ok
+    assert result.code == "COLOR_MULTIPLE"
+    assert count(service) == 0
 
 
 def test_invalid_date_format(service):
@@ -199,7 +207,7 @@ def test_history_schedule_rejects_date_change(service):
 
 
 def test_delete_removes_schedule_and_colors(service):
-    schedule_id = make(service, color_ids=(1, 2)).value.id
+    schedule_id = make(service, color_ids=(1,)).value.id
 
     assert service.delete(schedule_id).ok
 
@@ -238,7 +246,7 @@ def test_list_by_date_orders_by_reminder_time(service):
 
 
 def test_colors_are_replaced_on_update(service):
-    schedule_id = make(service, color_ids=(1, 2)).value.id
+    schedule_id = make(service, color_ids=(1,)).value.id
 
     service.update(schedule_id, SchedulePatch(color_ids=(5,)))
 

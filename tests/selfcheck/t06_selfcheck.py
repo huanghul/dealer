@@ -55,7 +55,7 @@ def main():
                 remind_time=moment,
             )
         )
-    service.create(ScheduleIn(name="多色验证", start_date=target, color_ids=(3, 6)))
+    service.create(ScheduleIn(name="多色验证", start_date=target, color_ids=(6,)))
 
     view = MonthView(context)
     view.refresh()
@@ -69,8 +69,8 @@ def main():
     check("翻月后回到今天", next_month_ok and (view.year, view.month) == (this_year, this_month))
     check("月份标题正确", view.title_label.text() == "%d 年 %d 月" % (this_year, this_month))
 
-    # FR-04.3 多色圆点与同色冲突弱提示
-    check("多颜色日程呈现多个色点", view.canvas.day_color_ids(target) == [1, 3, 6], str(view.canvas.day_color_ids(target)))
+    # FR-04.3 多日程各自色点与同色冲突弱提示
+    check("当日各日程的色点均已呈现", view.canvas.day_color_ids(target) == [1, 6], str(view.canvas.day_color_ids(target)))
     check("同日同色显示冲突标记", view.canvas.day_has_conflict(target) is True)
     check("无冲突日期不显示标记", view.canvas.day_has_conflict(day(4)) is False)
 

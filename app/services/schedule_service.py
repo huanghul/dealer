@@ -739,6 +739,8 @@ class ScheduleService:
         unknown = [color_id for color_id in ordered if color_id not in existing]
         if unknown:
             return Err("COLOR_NOT_FOUND", "颜色不存在：%s" % unknown)
+        if len(ordered) > 1:
+            return Err("COLOR_MULTIPLE", "一次只能选择一种颜色")
         return Ok(tuple(ordered))
 
     def _validate_reminders(

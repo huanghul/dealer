@@ -2,6 +2,7 @@
 
 from PyQt5.QtCore import QDate, QTime, Qt
 from PyQt5.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDateEdit,
@@ -56,6 +57,8 @@ class ScheduleFormDialog(QDialog):
         self._checker = ConflictChecker(self._service)
         self._schedule_id = schedule_id
         self._color_buttons = {}
+        self._color_group = QButtonGroup(self)
+        self._color_group.setExclusive(True)
         self._locked_history = False
         self._is_multi = mode == "multi"
         self._is_weekly = mode == "weekly"
@@ -235,6 +238,7 @@ class ScheduleFormDialog(QDialog):
                 "QToolButton:checked { border: 3px solid #212121; }" % color.hex_value
             )
             self._color_buttons[color.id] = button
+            self._color_group.addButton(button, color.id)
             layout.addWidget(button)
         layout.addStretch(1)
         return row
@@ -356,7 +360,7 @@ class ScheduleFormDialog(QDialog):
         self.name_edit.setText(view.name)
         self.content_edit.setPlainText(view.content)
         for color_id, button in self._color_buttons.items():
-            button.setChecked(color_id in view.color_ids)
+            button.setChecked(color_id == (view.color_ids[0] if view.color_ids else None))
         self.reminder_check.setChecked(view.reminder_enabled)
         if view.remind_at:
             self.time_edit.setTime(QTime.fromString(view.remind_at[-5:], TIME_DISPLAY))
@@ -566,6 +570,7 @@ class ScheduleFormDialog(QDialog):
             "CONTENT_TOO_LONG": self.content_edit,
             "COLOR_REQUIRED": self._color_buttons.get(1),
             "COLOR_NOT_FOUND": self._color_buttons.get(1),
+            "COLOR_MULTIPLE": self._color_buttons.get(1),
             "REMIND_TIME_INVALID": self.time_edit,
             "REMIND_TIME_PASSED": self.time_edit,
             "REMINDER_NOT_ALLOWED_FOR_HISTORY": self.reminder_check,

@@ -53,7 +53,6 @@ def main():
     dialog.name_edit.setText("回归测试")
     dialog.content_edit.setPlainText("执行用例 100 条")
     dialog._color_buttons[1].setChecked(True)
-    dialog._color_buttons[3].setChecked(True)
     dialog.reminder_check.setChecked(True)
     dialog.time_edit.setTime(QTime.fromString("10:30", "HH:mm"))
     saved = dialog.save()
@@ -65,7 +64,7 @@ def main():
         views
         and views[0].name == "回归测试"
         and views[0].content == "执行用例 100 条"
-        and views[0].color_ids == (1, 3)
+        and views[0].color_ids == (1,)
         and views[0].remind_at == "%s 10:30" % day(1),
         str(views[0]) if views else "",
     )

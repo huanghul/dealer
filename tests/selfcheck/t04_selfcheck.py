@@ -78,7 +78,7 @@ def main():
             name="版本验证",
             start_date=day(1),
             end_date=day(5),
-            color_ids=(1, 3),
+            color_ids=(1,),
             reminder_enabled=True,
             remind_time="09:15",
             remind_end_time="18:45",
@@ -133,13 +133,13 @@ def main():
 
     multi_segments = [s for s in segments if s.schedule_id == created.value.id]
     check(
-        "多颜色日程渲染为多条细色带",
-        sorted({s.color_id for s in multi_segments}) == [1, 3],
+        "多日日程按所选颜色渲染色带",
+        sorted({s.color_id for s in multi_segments}) == [1],
         str([s.color_id for s in multi_segments]),
     )
     check(
-        "同一条色带各周槽位相邻叠加",
-        len({s.lane for s in multi_segments}) == 2,
+        "同一条色带各周槽位一致",
+        len({s.lane for s in multi_segments}) == 1,
         str([s.lane for s in multi_segments]),
     )
 

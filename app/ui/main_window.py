@@ -94,18 +94,22 @@ class MainWindow(QMainWindow):
         new_action = QAction("新建单日日程(&N)...", self)
         new_action.setObjectName("newScheduleAction")
         new_action.setShortcut("Ctrl+N")
-        new_action.triggered.connect(self.open_schedule_form)
+        new_action.triggered.connect(lambda checked=False: self.open_schedule_form())
         file_menu.addAction(new_action)
 
         new_multi_action = QAction("新建多日日程(&M)...", self)
         new_multi_action.setObjectName("newMultiScheduleAction")
         new_multi_action.setShortcut("Ctrl+Shift+N")
-        new_multi_action.triggered.connect(self.open_multi_schedule_form)
+        new_multi_action.triggered.connect(
+            lambda checked=False: self.open_multi_schedule_form()
+        )
         file_menu.addAction(new_multi_action)
 
         new_weekly_action = QAction("新建固定日程(&W)...", self)
         new_weekly_action.setObjectName("newWeeklyScheduleAction")
-        new_weekly_action.triggered.connect(self.open_weekly_schedule_form)
+        new_weekly_action.triggered.connect(
+            lambda checked=False: self.open_weekly_schedule_form()
+        )
         file_menu.addAction(new_weekly_action)
 
         file_menu.addSeparator()

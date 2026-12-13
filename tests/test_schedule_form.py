@@ -85,6 +85,32 @@ def test_color_required_is_reported(qapp, dialog):
     assert dialog.error_label.text() == "至少选择一种颜色"
 
 
+def test_color_buttons_are_mutually_exclusive(qapp, dialog):
+    dialog._color_buttons[1].setChecked(True)
+    assert dialog.selected_color_ids() == (1,)
+
+    dialog._color_buttons[3].setChecked(True)
+    assert dialog.selected_color_ids() == (3,)
+    assert dialog._color_buttons[1].isChecked() is False
+
+
+def test_loaded_multi_color_schedule_uses_first_color(qapp, context):
+    schedule_id = ScheduleService(context.conn).create(
+        ScheduleIn(name="历史多色", start_date=day(2), color_ids=(1,))
+    ).value.id
+    # 模拟旧版本落库的多颜色数据
+    context.conn.execute(
+        "INSERT INTO schedule_color (schedule_id, color_id) VALUES (?, ?)",
+        (schedule_id, 3),
+    )
+
+    dlg = ScheduleFormDialog(context, schedule_id=schedule_id)
+    try:
+        assert dlg.selected_color_ids() == (1,)
+    finally:
+        dlg.close()
+
+
 def test_color_button_tooltip_shows_meaning(qapp, context):
     # TC-08.2（表单内选色提示）
     ColorService(context.conn).update_meaning(1, "版本发布")

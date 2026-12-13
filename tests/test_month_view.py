@@ -66,7 +66,8 @@ def test_month_navigation(qapp, view):
 
 def test_dots_show_each_color(qapp, view, context):
     service = ScheduleService(context.conn)
-    create(service, start_date=day(3), color_ids=(1, 3))
+    create(service, name="红色", start_date=day(3), color_ids=(1,))
+    create(service, name="黄色", start_date=day(3), color_ids=(3,))
     view.refresh()
 
     assert view.canvas.day_color_ids(day(3)) == [1, 3]

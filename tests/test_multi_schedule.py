@@ -128,11 +128,11 @@ def test_cross_past_to_future_edit_rules(service):
     schedule_id = make_multi(service, start_date=day(-2), end_date=day(4)).value.id
 
     renamed = service.update(
-        schedule_id, SchedulePatch(name="改名", color_ids=(2, 3))
+        schedule_id, SchedulePatch(name="改名", color_ids=(3,))
     )
     assert renamed.ok
     assert renamed.value.name == "改名"
-    assert renamed.value.color_ids == (2, 3)
+    assert renamed.value.color_ids == (3,)
 
     start_reminder = service.update(schedule_id, SchedulePatch(remind_time="08:00"))
     assert not start_reminder.ok

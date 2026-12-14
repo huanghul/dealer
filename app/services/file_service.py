@@ -82,12 +82,19 @@ class FileService:
         target_dir.mkdir(parents=True, exist_ok=True)
 
         records = []
+        duplicates = []
         now = datetime.now().strftime(UPLOADED_AT_FORMAT)
         for source in sources:
+            digest = self._sha256(source)
+            if self._find_duplicate(
+                date_text, dir_name, source.name, digest
+            ) is not None:
+                # 同日同目录已有同名同内容文件：跳过拷贝，仅提示
+                duplicates.append(source.name)
+                continue
             target = self._unique_target(target_dir, source.name)
             shutil.copy2(str(source), str(target))
             size = target.stat().st_size
-            digest = self._sha256(target)
             cursor = self._conn.execute(
                 "INSERT INTO file_record"
                 " (upload_date, dir_name, original_name, stored_path, size, sha256, uploaded_at)"
@@ -114,7 +121,7 @@ class FileService:
                     uploaded_at=now,
                 )
             )
-        return Ok(records)
+        return Ok(records, extra={"duplicates": duplicates})
 
     # ---------- 查询 ----------
 
@@ -140,7 +147,31 @@ class FileService:
         ).fetchone()
         return self._to_record(row) if row else None
 
+    # ---------- 删除 ----------
+
+    def delete(self, record_id):
+        """删除一条文件记录及其磁盘文件；磁盘文件缺失时仅删记录。"""
+        record = self.get(record_id)
+        if record is None:
+            return Err("FILE_NOT_FOUND", "文件记录不存在")
+        self._conn.execute(
+            "DELETE FROM file_record WHERE id = ?", (record_id,)
+        )
+        try:
+            Path(record.stored_path).unlink()
+        except OSError:
+            pass
+        return Ok(record)
+
     # ---------- 内部 ----------
+
+    def _find_duplicate(self, date_text, dir_name, original_name, sha256):
+        return self._conn.execute(
+            "SELECT id FROM file_record"
+            " WHERE upload_date = ? AND dir_name = ?"
+            " AND original_name = ? AND sha256 = ? LIMIT 1",
+            (date_text, dir_name, original_name, sha256),
+        ).fetchone()
 
     def _validate_dir_name(self, dir_name):
         text = (dir_name or "").strip()

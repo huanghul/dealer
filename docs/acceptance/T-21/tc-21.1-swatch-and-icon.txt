@@ -1,0 +1,28 @@
+T-21 颜色圆点与应用图标验收记录
+==================================
+
+日期：2026-12-14
+范围：SPEC v0.6.2（NFR-07 颜色选择与应用图标口径）
+环境：2560×1600 / 200% 缩放，Python 3.10 venv
+方式：真实平台 2x 离屏渲染 + 图标多尺寸 PNG 预览核对。
+
+一、颜色圆点（tc-21.1-list-swatches.png、tc-21.2-settings-swatches.png）
+- [通过] 列表颜色筛选为纯圆点，直径 20，1px 低透明度描边可界定浅色边界
+- [通过] 设置-颜色为直径 18 圆点，与“含义”输入框行高对齐
+- [通过] 选中态：深色外环 + 留白间隙 + 圆点内对勾（tc-21.3-swatch-checked.png）
+- [通过] 对勾按亮度自动取黑白：橙/蓝取白勾，黄/浅灰取深色勾
+- [通过] 表单选色与列表使用同一控件，三处观感一致
+- [通过] 圆点仍保留 objectName 与 tooltip，筛选、单选、多选行为与旧版一致
+
+二、应用图标（icon-256.png、icon-32.png、icon-16.png）
+- [通过] 方案：蓝底圆角 + 白色日历页 + 顶部装订孔 + 钱塘潮双波纹
+- [通过] 16/24/32 使用简化版 SVG（单粗波纹），细线不丢失
+- [通过] assets/app_icon.ico 含 16/24/32/48/64/128/256 七档 BMP 条目，QIcon 可枚举全部尺寸
+- [通过] 启动时 QApplication.setWindowIcon 生效；托盘图标复用同一图标
+- [通过] zheli.spec 配置 icon= 与 datas，单文件打包后经 sys._MEIPASS 解析
+
+三、自动化验证
+- python tools/build_icons.py：七档尺寸生成成功，ICO 372,526 字节
+- pytest tests -q：334 passed（新增 test_resources.py 3 项）
+- python -m tests.selfcheck.run_all：18 个模块全部 PASS
+- python -m app.main --self-test：退出码 0

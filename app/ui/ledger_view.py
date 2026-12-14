@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
 )
 
 from app.services.ledger_service import LedgerService
+from app.ui.worker import run_async
 
 DATE_DISPLAY = "yyyy-MM-dd"
 
@@ -39,7 +40,7 @@ class LedgerView(QWidget):
 
         self.generate_button = QPushButton("生成台账")
         self.generate_button.setObjectName("generateLedgerButton")
-        self.generate_button.clicked.connect(self.generate)
+        self.generate_button.clicked.connect(self.generate_async)
 
         self.manual_button = QPushButton("手动录入")
         self.manual_button.setObjectName("manualLedgerButton")
@@ -85,10 +86,11 @@ class LedgerView(QWidget):
         self.preview.setPlaceholderText("当日台账内容将显示在这里")
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(12)
         layout.addLayout(header)
         layout.addWidget(self.status_label)
-        layout.addWidget(self.preview)
+        layout.addWidget(self.preview, 1)
 
         self.reload()
 
@@ -136,13 +138,45 @@ class LedgerView(QWidget):
     # ---------- 生成 ----------
 
     def generate(self):
+        """同步生成：供测试与无等待场景使用；界面按钮走 generate_async。"""
+        prepared = self._prepare_generate()
+        if prepared is None:
+            return None
+        date_text, template_id = prepared
+        result = self._service.generate_llm(date_text, template_id)
+        return self._apply_generate_result(result)
+
+    def generate_async(self):
+        """按钮入口：LLM 调用放后台线程，期间禁用按钮并提示，避免冻结界面。"""
+        prepared = self._prepare_generate()
+        if prepared is None:
+            return None
+        date_text, template_id = prepared
+        self.generate_button.setEnabled(False)
+        self.status_label.setText("正在生成台账（大模型处理中，请稍候）……")
+        self._generate_signals = run_async(
+            self,
+            lambda: self._service.generate_llm(date_text, template_id),
+            self._on_generate_done,
+        )
+        return None
+
+    def _prepare_generate(self):
         date_text = self.selected_date()
         existing = self._service.get(date_text)
         if existing is not None and not self._confirm_overwrite(existing):
             self.status_label.setText("已取消生成，保留原有台账")
             return None
+        return date_text, self.selected_template_id()
 
-        result = self._service.generate_llm(date_text, self.selected_template_id())
+    def _on_generate_done(self, result):
+        self.generate_button.setEnabled(True)
+        if isinstance(result, Exception):
+            self.status_label.setText("生成失败：%s" % result)
+            return
+        self._apply_generate_result(result)
+
+    def _apply_generate_result(self, result):
         if not result.ok:
             message = "生成失败：%s" % result.message
             if result.code.startswith("LLM_") or result.code == "NO_PARSABLE_FILES":

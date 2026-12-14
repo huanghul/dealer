@@ -1,0 +1,7 @@
+# 本地部署新增（上游仓库未提供 requirements.txt）
+# 运行依赖
+PyQt5==5.15.11
+# 测试依赖
+pytest==9.2.0
+# 打包校验依赖（仅构建期使用：tools/check_exe_icon.py 校验 exe 内嵌图标）
+pefile==2021.9.3

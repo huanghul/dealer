@@ -23,6 +23,8 @@ class Conflict:
 class ConflictChecker:
     def __init__(self, schedule_service):
         self._service = schedule_service
+        # 最近一次 weekly 扫描是否因 MAX_WEEKLY_SCAN 上限被截断（供界面提示）
+        self.last_scan_truncated = False
 
     def check_points(self, points, exclude_id=None):
         """points: [(YYYY-MM-DD, HH:MM)]，返回与之冲突的既有日程。"""
@@ -77,6 +79,7 @@ class ConflictChecker:
         remind_end_time="",
         end_of_repeat=None,
     ):
+        self.last_scan_truncated = False
         if schedule_type == "weekly":
             return self._weekly_points(
                 start_date, weekday, remind_start_time, end_of_repeat
@@ -105,4 +108,8 @@ class ConflictChecker:
                 break
             points.append((current.strftime("%Y-%m-%d"), time_text))
             current += timedelta(days=7)
+        else:
+            # 扫满上限仍未到结束日：更远的出现次数未参与冲突检测
+            if limit is None or current <= limit:
+                self.last_scan_truncated = True
         return points

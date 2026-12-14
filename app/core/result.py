@@ -5,12 +5,14 @@
 
 
 class Ok:
-    __slots__ = ("value",)
+    __slots__ = ("value", "extra")
 
     ok = True
 
-    def __init__(self, value=None):
+    def __init__(self, value=None, extra=None):
         self.value = value
+        # 附加信息通道：不破坏既有调用方对 value 的约定（如重复文件清单）
+        self.extra = extra
 
     def __repr__(self):
         return "Ok(%r)" % (self.value,)

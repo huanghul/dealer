@@ -31,13 +31,11 @@ class ReminderPopup(QDialog):
         layout = QVBoxLayout(self)
         title = QLabel(name)
         title.setObjectName("reminderNameLabel")
-        title.setStyleSheet("font-size: 15px; font-weight: bold;")
         title.setWordWrap(True)
         layout.addWidget(title)
 
         self.time_label = QLabel(remind_at)
         self.time_label.setObjectName("reminderTimeLabel")
-        self.time_label.setStyleSheet("color: #616161;")
         layout.addWidget(self.time_label)
 
         close_button = QPushButton("知道了")
@@ -58,7 +56,7 @@ class ExpiredRemindersDialog(QDialog):
 
         layout = QVBoxLayout(self)
         hint = QLabel("以下提醒在程序未运行期间错过，不会再补发。")
-        hint.setStyleSheet("color: #616161;")
+        hint.setObjectName("expiredHint")
         layout.addWidget(hint)
 
         self.table = QTableWidget(len(self.details), 2)
@@ -104,6 +102,13 @@ class TrayNotifier(QObject):
         self.tray.activated.connect(self._on_activated)
 
     def _icon(self):
+        from PyQt5.QtGui import QIcon
+
+        from app.ui.resources import app_icon_path
+
+        icon = QIcon(app_icon_path())
+        if not icon.isNull():
+            return icon
         style = self._app.style()
         return style.standardIcon(QStyle.SP_MessageBoxInformation)
 

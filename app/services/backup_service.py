@@ -1,5 +1,6 @@
-"""数据备份（FR-14）：db + 文件 + 台账 + 外部配置打 zip，保留最近 30 份。"""
+"""数据备份（FR-14）：db + 文件 + 台账 + 脱敏后外部配置打 zip，保留最近 30 份。"""
 
+import json
 import sqlite3
 import tempfile
 import zipfile
@@ -70,7 +71,11 @@ class BackupService:
                     )
                     config_path = getattr(self._config, "path", None)
                     if config_path and Path(config_path).is_file():
-                        archive.write(str(config_path), "config.local.json")
+                        # 脱敏后再打入备份：密钥类字段不随备份文件外泄
+                        sanitized = _sanitize_config(Path(config_path))
+                        sanitized_path = Path(workdir) / "config.local.json"
+                        sanitized_path.write_text(sanitized, encoding="utf-8")
+                        archive.write(str(sanitized_path), "config.local.json")
         except (OSError, sqlite3.Error, zipfile.BadZipFile) as exc:
             return Err("BACKUP_FAILED", "备份失败：%s" % exc)
 
@@ -126,6 +131,24 @@ class BackupService:
                 stale.unlink()
             except OSError:
                 pass
+
+
+SENSITIVE_KEYS = ("api_key",)
+SENSITIVE_MASK = "***"
+
+
+def _sanitize_config(config_path):
+    """读取外部配置并抹除敏感字段（如 llm.api_key），返回脱敏后的 JSON 文本。"""
+    try:
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "{}"
+    llm = data.get("llm")
+    if isinstance(llm, dict):
+        for key in SENSITIVE_KEYS:
+            if llm.get(key):
+                llm[key] = SENSITIVE_MASK
+    return json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True)
 
 
 def _is_writable(directory):

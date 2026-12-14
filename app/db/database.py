@@ -26,7 +26,9 @@ class Database:
     def connect(self):
         self._path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            conn = sqlite3.connect(str(self._path))
+            # check_same_thread=False：LLM 生成等后台线程任务会复用该连接；
+            # 底层 SQLite 以串行模式编译，单写多读场景安全
+            conn = sqlite3.connect(str(self._path), check_same_thread=False)
             conn.row_factory = sqlite3.Row
             conn.isolation_level = None  # 自动提交，事务由调用方显式控制
             conn.execute("PRAGMA journal_mode=WAL")

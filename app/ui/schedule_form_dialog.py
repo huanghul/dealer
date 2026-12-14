@@ -15,15 +15,15 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QTextEdit,
     QTimeEdit,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from app.services.color_service import ColorService
-from app.services.conflict import ConflictChecker
+from app.services.conflict import MAX_WEEKLY_SCAN, ConflictChecker
 from app.services.rules import CONTENT_MAX_LENGTH, NAME_MAX_LENGTH, today_str
 from app.services.schedule_service import ScheduleIn, SchedulePatch, ScheduleService
+from app.ui.color_swatch import ColorSwatch
 
 DATE_DISPLAY = "yyyy-MM-dd"
 TIME_DISPLAY = "HH:mm"
@@ -36,6 +36,8 @@ def _make_date_edit(object_name, initial):
     edit.setDisplayFormat(DATE_DISPLAY)
     edit.setDateRange(QDate(1900, 1, 1), QDate(2100, 12, 31))
     edit.setDate(initial)
+    edit.setMinimumHeight(30)
+    edit.setToolTip("可直接输入日期，或用键盘 ↑↓ 调整，也可用滚轮切换")
     return edit
 
 
@@ -163,6 +165,9 @@ class ScheduleFormDialog(QDialog):
         self.time_edit.setObjectName("timeEdit")
         self.time_edit.setDisplayFormat(TIME_DISPLAY)
         self.time_edit.setTime(QTime(9, 0))
+        self.time_edit.setFixedHeight(32)
+        self.time_edit.setMinimumWidth(96)
+        self.time_edit.setToolTip("可直接输入时刻，或用键盘 ↑↓ 调整")
         reminder_layout.addWidget(self.reminder_check)
         reminder_layout.addWidget(self.time_edit)
         reminder_layout.addStretch(1)
@@ -176,6 +181,9 @@ class ScheduleFormDialog(QDialog):
         self.end_time_edit.setObjectName("endTimeEdit")
         self.end_time_edit.setDisplayFormat(TIME_DISPLAY)
         self.end_time_edit.setTime(QTime(18, 0))
+        self.end_time_edit.setFixedHeight(32)
+        self.end_time_edit.setMinimumWidth(96)
+        self.end_time_edit.setToolTip("可直接输入时刻，或用键盘 ↑↓ 调整")
         end_row_layout.addWidget(self.end_time_edit)
         end_row_layout.addStretch(1)
         form.addRow(self._end_reminder_row)
@@ -227,16 +235,9 @@ class ScheduleFormDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
         for color in self._color_service.list_colors():
-            button = QToolButton()
+            button = ColorSwatch(color.hex_value, diameter=20, checkable=True)
             button.setObjectName("colorButton%d" % color.id)
-            button.setCheckable(True)
-            button.setFixedSize(30, 30)
             button.setToolTip(color.tooltip)
-            button.setStyleSheet(
-                "QToolButton { background-color: %s; border: 2px solid #bdbdbd;"
-                " border-radius: 4px; }"
-                "QToolButton:checked { border: 3px solid #212121; }" % color.hex_value
-            )
             self._color_buttons[color.id] = button
             self._color_group.addButton(button, color.id)
             layout.addWidget(button)
@@ -427,6 +428,11 @@ class ScheduleFormDialog(QDialog):
         lines = [conflict.label() for conflict in conflicts[:5]]
         if len(conflicts) > 5:
             lines.append("…等共 %d 处冲突" % len(conflicts))
+        if self._checker.last_scan_truncated:
+            lines.append(
+                "（仅扫描了未来约 %d 周的出现次数，更远周次未参与冲突检测）"
+                % MAX_WEEKLY_SCAN
+            )
         box = QMessageBox(self)
         box.setObjectName("conflictBox")
         box.setWindowTitle("日程冲突")

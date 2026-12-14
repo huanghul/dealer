@@ -15,6 +15,10 @@ from app.services.rules import parse_date
 TEXT_EXTENSIONS = (".txt", ".md", ".log", ".csv", ".json")
 DOC_EXTENSIONS = (".docx", ".xlsx")
 EXTRACT_LIMIT = 100 * 1024
+# 单个 Office 文件解压后的总字节上限，防止 zip bomb 耗尽内存
+ZIP_UNPACK_LIMIT = 64 * 1024 * 1024
+# 送入大模型的文件内容总字节上限（可在 config.local.json 用 ledger.prompt_total_limit 覆盖）
+DEFAULT_PROMPT_TOTAL_LIMIT = 512 * 1024
 SYSTEM_PROMPT = (
     "你是银行测试团队的台账整理助手。只能整理用户提供的文件内容，"
     "不得虚构、不得新增结论、不得补充文件中没有的信息；"
@@ -221,6 +225,7 @@ class LedgerService:
             " WHERE upload_date = ? ORDER BY dir_name, original_name, id",
             (date_text,),
         ).fetchall()
+        budget = self._prompt_total_limit()
         extracted = []
         unparsed = []
         for row in rows:
@@ -230,8 +235,23 @@ class LedgerService:
             if text is None:
                 unparsed.append(name)
                 continue
+            if budget <= 0:
+                unparsed.append("%s（超出内容总量上限，未送入模型）" % name)
+                continue
+            if len(text) > budget:
+                text = text[:budget] + "\n（当日文件内容总量超限，已截断）"
+            budget -= len(text)
             extracted.append((name, text))
         return extracted, unparsed
+
+    def _prompt_total_limit(self):
+        try:
+            value = int(
+                self._config.get("ledger.prompt_total_limit", DEFAULT_PROMPT_TOTAL_LIMIT)
+            )
+        except (TypeError, ValueError):
+            return DEFAULT_PROMPT_TOTAL_LIMIT
+        return value if value > 0 else DEFAULT_PROMPT_TOTAL_LIMIT
 
     def _read_text(self, path):
         if not path.is_file():
@@ -255,10 +275,15 @@ class LedgerService:
     def _read_docx(self, path):
         try:
             with zipfile.ZipFile(str(path)) as archive:
+                if _zip_uncompressed_size(archive) > ZIP_UNPACK_LIMIT:
+                    return ""
                 xml = archive.read("word/document.xml").decode("utf-8", "replace")
         except (KeyError, zipfile.BadZipFile, OSError):
             return ""
-        root = ElementTree.fromstring(xml)
+        try:
+            root = ElementTree.fromstring(xml)
+        except ElementTree.ParseError:
+            return ""
         parts = [
             node.text or ""
             for node in root.iter()
@@ -269,6 +294,8 @@ class LedgerService:
     def _read_xlsx(self, path):
         try:
             with zipfile.ZipFile(str(path)) as archive:
+                if _zip_uncompressed_size(archive) > ZIP_UNPACK_LIMIT:
+                    return ""
                 names = archive.namelist()
                 texts = []
                 if "xl/sharedStrings.xml" in names:
@@ -288,6 +315,13 @@ class LedgerService:
                                 child.text or ""
                                 for child in node.iter()
                                 if child.tag.endswith("}t")
+                            )
+                        elif node.tag.endswith("}c") and node.get("t") != "s":
+                            # 非共享字符串单元格：取数值/日期等原始值，避免数字内容丢失
+                            texts.extend(
+                                child.text or ""
+                                for child in node
+                                if child.tag.endswith("}v")
                             )
         except (zipfile.BadZipFile, OSError, ElementTree.ParseError):
             return ""
@@ -415,3 +449,8 @@ class LedgerService:
     @staticmethod
     def _now():
         return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _zip_uncompressed_size(archive):
+    """zip 内全部成员解压后的总字节数。"""
+    return sum(info.file_size for info in archive.infolist())

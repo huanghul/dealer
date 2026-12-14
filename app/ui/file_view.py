@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PyQt5.QtCore import QDate, QUrl
+from PyQt5.QtCore import QDate, Qt, QUrl
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (
     QComboBox,
@@ -11,6 +11,7 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -49,6 +50,10 @@ class FileView(QWidget):
         self.open_button.setObjectName("openDirButton")
         self.open_button.clicked.connect(self.open_directory)
 
+        self.delete_button = QPushButton("删除文件")
+        self.delete_button.setObjectName("deleteFileButton")
+        self.delete_button.clicked.connect(self.delete_selected)
+
         self.status_label = QLabel("")
         self.status_label.setObjectName("fileStatusLabel")
 
@@ -60,6 +65,7 @@ class FileView(QWidget):
         header.addWidget(self.dir_combo, 1)
         header.addWidget(self.upload_button)
         header.addWidget(self.open_button)
+        header.addWidget(self.delete_button)
 
         self.table = QTableWidget(0, 4)
         self.table.setObjectName("fileTable")
@@ -67,6 +73,8 @@ class FileView(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setDefaultSectionSize(32)
         table_header = self.table.horizontalHeader()
         table_header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         table_header.setSectionResizeMode(1, QHeaderView.Stretch)
@@ -74,10 +82,11 @@ class FileView(QWidget):
         table_header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(8)
         layout.addLayout(header)
         layout.addWidget(self.status_label)
-        layout.addWidget(self.table)
+        layout.addWidget(self.table, 1)
 
         self.refresh()
 
@@ -93,7 +102,9 @@ class FileView(QWidget):
         records = self._service.list_by_date(self.selected_date())
         self.table.setRowCount(len(records))
         for row, record in enumerate(records):
-            self.table.setItem(row, 0, QTableWidgetItem(record.dir_name))
+            dir_item = QTableWidgetItem(record.dir_name)
+            dir_item.setData(Qt.UserRole, record.id)
+            self.table.setItem(row, 0, dir_item)
             self.table.setItem(row, 1, QTableWidgetItem(record.original_name))
             self.table.setItem(row, 2, QTableWidgetItem(record.size_text()))
             self.table.setItem(row, 3, QTableWidgetItem(record.uploaded_at))
@@ -134,7 +145,46 @@ class FileView(QWidget):
             self.status_label.setText(result.message)
             return result
         self.refresh()
-        self.status_label.setText("已上传 %d 个文件" % len(result.value))
+        message = "已上传 %d 个文件" % len(result.value)
+        duplicates = (result.extra or {}).get("duplicates") or []
+        if duplicates:
+            message += "；跳过 %d 个重复文件：%s" % (
+                len(duplicates),
+                "、".join(duplicates),
+            )
+        self.status_label.setText(message)
+        return result
+
+    def selected_record_id(self):
+        row = self.table.currentRow()
+        if row < 0:
+            return None
+        item = self.table.item(row, 0)
+        return item.data(Qt.UserRole) if item is not None else None
+
+    def delete_selected(self):
+        record_id = self.selected_record_id()
+        if record_id is None:
+            self.status_label.setText("请先选择要删除的文件记录")
+            return None
+        row = self.table.currentRow()
+        name_item = self.table.item(row, 1)
+        answer = QMessageBox.question(
+            self,
+            "删除文件",
+            "确认删除文件“%s”？磁盘上的文件将一并删除。"
+            % (name_item.text() if name_item else ""),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return None
+        result = self._service.delete(record_id)
+        if not result.ok:
+            self.status_label.setText("删除失败：%s" % result.message)
+            return result
+        self.refresh()
+        self.status_label.setText("已删除文件：%s" % result.value.original_name)
         return result
 
     def open_directory(self):

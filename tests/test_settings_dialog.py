@@ -41,7 +41,9 @@ def test_editing_meaning_and_saving_updates_storage(qapp, dialog, context):
 
     saved = ColorService(context.conn).get(1)
     assert saved.meaning == "版本发布"
-    assert dialog.findChild(QWidget, "colorSwatch1").toolTip() == "版本发布"
+    assert (
+        dialog.findChild(QWidget, "colorSwatch1").toolTip() == "#E53935 · 版本发布"
+    )
 
 
 def test_reopening_settings_shows_saved_meaning(qapp, context):

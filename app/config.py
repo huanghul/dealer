@@ -43,6 +43,7 @@ def default_settings():
     return {
         "app": {"data_dir": str(default_data_dir())},
         "backup": {"dir": ""},
+        "ledger": {"prompt_total_limit": 524288},
         "llm": {
             "base_url": "",
             "api_key": "",

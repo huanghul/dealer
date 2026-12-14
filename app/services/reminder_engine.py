@@ -11,6 +11,10 @@ SCAN_INTERVAL_MS = 60000
 HORIZON_DAYS = 7
 DAILY_MATERIALIZE_HOUR = 0
 DAILY_MATERIALIZE_MINUTE = 5
+# 过期提醒明细最多返回条数，避免长期运行后列表无界增长
+EXPIRED_DETAIL_LIMIT = 200
+# fired/expired 提醒日志保留天数，超出后启动时清理
+PURGE_DAYS = 90
 
 
 class ReminderEngine(QObject):
@@ -39,10 +43,14 @@ class ReminderEngine(QObject):
         now_dt = now or datetime.now()
         range_start = now_dt.strftime("%Y-%m-%d")
         range_end = (now_dt + timedelta(days=horizon_days)).strftime("%Y-%m-%d")
+        # 只需与物化区间内的既有行比对（唯一约束按 schedule_id+remind_at），
+        # 避免随历史 fired/expired 行增长而逐分钟全表扫描
         existing = {
             (row["schedule_id"], row["remind_at"])
             for row in self._conn.execute(
                 "SELECT schedule_id, remind_at FROM reminder_log"
+                " WHERE remind_at >= ?",
+                (range_start,),
             ).fetchall()
         }
         created = 0
@@ -68,11 +76,12 @@ class ReminderEngine(QObject):
         )
         return self.materialize(now)
 
-    def expired_details(self):
-        """过期提醒明细：[(remind_at, 名称)]，最近在前。"""
+    def expired_details(self, limit=EXPIRED_DETAIL_LIMIT):
+        """过期提醒明细：[(remind_at, 名称)]，最近在前，最多 limit 条。"""
         rows = self._conn.execute(
             "SELECT schedule_id, remind_at FROM reminder_log"
-            " WHERE status = 'expired' ORDER BY remind_at DESC"
+            " WHERE status = 'expired' ORDER BY remind_at DESC LIMIT ?",
+            (int(limit),),
         ).fetchall()
         details = []
         for row in rows:
@@ -92,8 +101,20 @@ class ReminderEngine(QObject):
             (cutoff,),
         )
         expired = cursor.rowcount if cursor.rowcount and cursor.rowcount > 0 else 0
+        self.purge_old(now_dt)
         self.materialize(now_dt)
         return expired
+
+    def purge_old(self, now=None, days=PURGE_DAYS):
+        """清理 days 天前的 fired/expired 日志，防止 reminder_log 无界膨胀。"""
+        now_dt = now or datetime.now()
+        threshold = (now_dt - timedelta(days=days)).strftime(DATETIME_FORMAT)
+        cursor = self._conn.execute(
+            "DELETE FROM reminder_log WHERE status IN ('fired', 'expired')"
+            " AND remind_at < ?",
+            (threshold,),
+        )
+        return cursor.rowcount if cursor.rowcount and cursor.rowcount > 0 else 0
 
     def scan_once(self, now=None):
         """扫描到点提醒：到点触发通知，超出容差的记为过期。"""

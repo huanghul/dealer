@@ -9,13 +9,13 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QTableWidget,
     QTableWidgetItem,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from app.services.color_service import ColorService
 from app.services.schedule_service import ScheduleService
+from app.ui.color_swatch import ColorSwatch
 
 TYPE_LABELS = {"single": "单日", "multi": "多日", "weekly": "固定"}
 DOT_SIZE = 12
@@ -43,16 +43,9 @@ class ListView(QWidget):
         color_layout.setSpacing(6)
         for color in self._color_service.list_colors():
             self._hex_by_id[color.id] = color.hex_value
-            button = QToolButton()
+            button = ColorSwatch(color.hex_value, diameter=20, checkable=True)
             button.setObjectName("colorFilter%d" % color.id)
-            button.setCheckable(True)
-            button.setFixedSize(24, 24)
             button.setToolTip(color.tooltip)
-            button.setStyleSheet(
-                "QToolButton { background-color: %s; border: 2px solid #bdbdbd;"
-                " border-radius: 4px; }"
-                "QToolButton:checked { border: 3px solid #212121; }" % color.hex_value
-            )
             button.toggled.connect(self.refresh)
             self._color_buttons[color.id] = button
             color_layout.addWidget(button)
@@ -61,12 +54,17 @@ class ListView(QWidget):
         self.count_label = QLabel("")
         self.count_label.setObjectName("resultCountLabel")
 
+        self.filter_hint = QLabel("颜色筛选（可多选，留空表示不限）")
+        self.filter_hint.setObjectName("filterHint")
+
         self.table = QTableWidget(0, 5)
         self.table.setObjectName("scheduleTable")
         self.table.setHorizontalHeaderLabels(["日期", "名称", "类型", "提醒", "颜色"])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.verticalHeader().setDefaultSectionSize(32)
+        self.table.setAlternatingRowColors(True)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.Stretch)
@@ -79,12 +77,13 @@ class ListView(QWidget):
         filter_layout.addWidget(self.keyword_edit, 1)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(8)
         layout.addLayout(filter_layout)
-        layout.addWidget(QLabel("颜色筛选（可多选，留空表示不限）"))
+        layout.addWidget(self.filter_hint)
         layout.addWidget(self.color_row)
         layout.addWidget(self.count_label)
-        layout.addWidget(self.table)
+        layout.addWidget(self.table, 1)
 
         self.refresh()
 
@@ -135,7 +134,7 @@ class ListView(QWidget):
             color_item = QTableWidgetItem("")
             color_item.setIcon(self._color_icon(view))
             self.table.setItem(row, 4, color_item)
-            self.table.setRowHeight(row, 26)
+            self.table.setRowHeight(row, 32)
 
     def _color_icon(self, view):
         color_ids = view.color_ids or ()

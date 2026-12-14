@@ -67,8 +67,8 @@ def main():
     dialog.findChild(QPushButton, "saveColorButton").click()
     check("保存后数据库记录新含义", service.get(1).meaning == "版本发布")
     check(
-        "色块提示显示新含义",
-        dialog.findChild(QWidget, "colorSwatch1").toolTip() == "版本发布",
+        "色块提示显示色值与新含义",
+        dialog.findChild(QWidget, "colorSwatch1").toolTip() == "#E53935 · 版本发布",
     )
 
     dialog.close()

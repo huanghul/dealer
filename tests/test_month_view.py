@@ -26,8 +26,6 @@ def context(isolated_data_dir, tmp_path):
 def view(qapp, context):
     widget = MonthView(context)
     yield widget
-    if widget.popup is not None:
-        widget.popup.close()
     widget.close()
 
 
@@ -93,8 +91,8 @@ def test_no_conflict_for_different_colors(qapp, view, context):
     assert view.canvas.day_has_conflict(day(3)) is False
 
 
-def test_day_popup_lists_schedules_by_time(qapp, view, context):
-    # TC-04.1
+def test_day_panel_lists_schedules_by_time(qapp, view, context):
+    # TC-04.1：右侧当日面板按提醒时刻从上到下排列
     target = day(3)
     service = ScheduleService(context.conn)
     create(service, name="晚间", start_date=target, reminder_enabled=True, remind_time="18:00")
@@ -102,18 +100,33 @@ def test_day_popup_lists_schedules_by_time(qapp, view, context):
     create(service, name="下午", start_date=target, reminder_enabled=True, remind_time="13:30")
     view.refresh()
 
-    popup = view.open_day(target)
+    panel = view.open_day(target)
 
-    assert popup.row_texts() == ["09:00 上午", "13:30 下午", "18:00 晚间"]
-
-
-def test_popup_on_empty_day(qapp, view):
-    popup = view.open_day(day(5))
-
-    assert popup.row_texts() == []
+    assert panel is view.day_panel
+    assert panel.row_texts() == ["09:00 上午", "13:30 下午", "18:00 晚间"]
 
 
-def test_clicking_dots_emits_day(qapp, view):
+def test_empty_day_shows_empty_panel(qapp, view):
+    view.open_day(day(5))
+
+    assert view.day_panel.row_texts() == []
+
+
+def test_clicking_cell_opens_day(qapp, view):
+    received = []
+    view.canvas.dayClicked.connect(received.append)
+    target = day(2)
+
+    cell = view.canvas.cell_rect(target)
+    QTest.mouseClick(
+        view.canvas, Qt.LeftButton, pos=QPoint(int(cell.center().x()), int(cell.center().y()))
+    )
+
+    assert received == [target]
+    assert view.selected_day() == target
+
+
+def test_clicking_dots_still_opens_day(qapp, view):
     received = []
     view.canvas.dayClicked.connect(received.append)
     target = day(2)
@@ -124,18 +137,6 @@ def test_clicking_dots_emits_day(qapp, view):
     )
 
     assert received == [target]
-
-
-def test_clicking_outside_dots_does_not_open(qapp, view):
-    received = []
-    view.canvas.dayClicked.connect(received.append)
-    cell = view.canvas.cell_rect(day(2))
-
-    QTest.mouseClick(
-        view.canvas, Qt.LeftButton, pos=QPoint(int(cell.center().x()), int(cell.top() + 10))
-    )
-
-    assert received == []
 
 
 def test_weekday_schedule_dots_appear(qapp, view, context):

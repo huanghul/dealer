@@ -1,0 +1,32 @@
+T-22 exe 图标缓存刷新与打包自检验收记录
+======================================
+
+日期：2026-12-14
+范围：SPEC v0.6.3（NFR-07 打包产物图标口径）
+环境：Windows 10/11 x64，2560×1600 / 200% 缩放，Python 3.10 venv（产物 dist/ZheLi.exe 41,432,917 字节）
+
+一、问题复现与定位
+- [现象] 打包后运行程序，窗口/任务栏/托盘图标均为新日历图标；资源管理器里 dist\ZheLi.exe
+  的文件图标仍是上一次构建的图标（Python 图标）。
+- [通过] pefile 解析：RT_GROUP_ICON 一组，含 16/24/32/48/64/128/256 七档，全部 32bpp
+- [通过] System.Drawing.Icon.ExtractAssociatedIcon 取到 32×32 新日历图标（exe-icon-32.png）
+- [通过] SHGetFileInfoW（SHGFI_LARGEICON / SHGFI_SMALLICON）取到 48px / 24px 新日历图标
+- [结论] exe 资源本身正确，属资源管理器按路径缓存的旧图标未失效，故修复点在刷新与自检
+
+二、修复内容
+- [通过] 新增 tools/check_exe_icon.py：缺 16/32/48/256 任一档返回 1；缺 pefile 输出 SKIP 返回 0
+- [通过] 校验通过后 SHChangeNotify（SHCNE_UPDATEITEM 定向 + SHCNE_ASSOCCHANGED）+ ie4uinit -show
+- [通过] 打包浙历.bat 新增 [6/6] 图标自检：失败中断打包，成功即通知 Shell 刷新
+- [通过] 新增 tools/refresh_icon_cache.bat：兜底（重启 explorer + 清理 iconcache/thumbcache）
+
+三、自动化验证
+- python tools/check_exe_icon.py dist\ZheLi.exe：
+  [INFO] 内嵌图标尺寸：16px, 24px, 32px, 48px, 64px, 128px, 256px
+  [PASS] 图标资源完整
+- pytest tests -q：334 passed
+- python -m tests.selfcheck.run_all：18 个模块全部 PASS
+- python -m app.main --self-test：退出码 0
+
+四、人工复核（由用户确认）
+- [待复核] 重新打包后，资源管理器（必要时按 F5）是否显示新日历图标
+- [待复核] 若仍显示旧图标，运行 tools\refresh_icon_cache.bat（会重启 explorer 并清缓存）后再看

@@ -18,6 +18,7 @@ from app.services.ledger_summary_service import (
     RANGE_WEEK,
     LedgerSummaryService,
 )
+from app.ui.worker import run_async
 
 DATE_DISPLAY = "yyyy-MM-dd"
 
@@ -54,7 +55,7 @@ class LedgerSummaryDialog(QDialog):
 
         self.generate_button = QPushButton("生成汇总")
         self.generate_button.setObjectName("generateSummaryButton")
-        self.generate_button.clicked.connect(self.generate)
+        self.generate_button.clicked.connect(self.generate_async)
 
         header = QHBoxLayout()
         header.addWidget(QLabel("范围"))
@@ -77,6 +78,8 @@ class LedgerSummaryDialog(QDialog):
         self.preview.setPlaceholderText("汇总内容将显示在这里（同时保存为文本文件）")
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(12)
         layout.addLayout(header)
         layout.addWidget(self.status_label)
         layout.addWidget(self.preview, 1)
@@ -102,8 +105,29 @@ class LedgerSummaryDialog(QDialog):
     # ---------- 生成 ----------
 
     def generate(self):
+        """同步生成：供测试与无等待场景使用；界面按钮走 generate_async。"""
+        return self._apply_result(self._service.summarize(**self.selected_range()))
+
+    def generate_async(self):
+        """按钮入口：LLM 调用放后台线程，避免冻结界面。"""
         selection = self.selected_range()
-        result = self._service.summarize(**selection)
+        self.generate_button.setEnabled(False)
+        self.status_label.setText("正在生成汇总（大模型处理中，请稍候）……")
+        self._generate_signals = run_async(
+            self,
+            lambda: self._service.summarize(**selection),
+            self._on_generate_done,
+        )
+        return None
+
+    def _on_generate_done(self, result):
+        self.generate_button.setEnabled(True)
+        if isinstance(result, Exception):
+            self.status_label.setText("汇总失败：%s" % result)
+            return
+        self._apply_result(result)
+
+    def _apply_result(self, result):
         if not result.ok:
             self.status_label.setText("汇总失败：%s" % result.message)
             return result

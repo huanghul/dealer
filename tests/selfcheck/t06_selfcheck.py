@@ -74,36 +74,36 @@ def main():
     check("同日同色显示冲突标记", view.canvas.day_has_conflict(target) is True)
     check("无冲突日期不显示标记", view.canvas.day_has_conflict(day(4)) is False)
 
-    # TC-04.1 圆点展开后按时间排序
-    popup = view.open_day(target)
-    rows = popup.row_texts()
+    # TC-04.1 右侧当日面板按时间排序
+    panel = view.open_day(target)
+    rows = panel.row_texts()
     check(
         "按提醒时刻从上到下排列 3 条",
         rows[:3] == ["09:00 上午回归", "13:30 下午联调", "18:00 晚间复核"],
         str(rows),
     )
-    hint_texts = [label.text() for label in popup.findChildren(QLabel)]
-    check("浮层提示同色冲突", "提示：当日存在同色日程" in hint_texts, str(hint_texts))
-    popup.close()
+    hint_texts = [label.text() for label in panel.findChildren(QLabel)]
+    check("面板提示同色冲突", "提示：当日存在同色日程" in hint_texts, str(hint_texts))
+    check("冲突提示确实可见", panel.conflict_label.isVisibleTo(panel), "")
 
     # TC-04.2 不弹阻断式对话框（渲染与展开过程中无模态弹窗）
     check("冲突不阻断（无模态对话框）", QApplication.activeModalWidget() is None)
 
-    # 点击圆点触发展开
+    # 点击整格触发展开
     received = []
     view.canvas.dayClicked.connect(received.append)
-    strip = view.canvas.dots_rect(target)
+    cell = view.canvas.cell_rect(target)
     QTest.mouseClick(
         view.canvas,
         Qt.LeftButton,
-        pos=QPoint(int(strip.center().x()), int(strip.center().y())),
+        pos=QPoint(int(cell.center().x()), int(cell.center().y())),
     )
-    check("点击圆点触发当日展开", received == [target], str(received))
+    check("点击日期格触发当日展开", received == [target], str(received))
+    check("选中日期同步到画布", view.selected_day() == target, str(view.selected_day()))
 
     # 空日期
-    empty_popup = view.open_day(day(20))
-    check("空日期显示无日程", empty_popup.row_texts() == [])
-    empty_popup.close()
+    view.open_day(day(20))
+    check("空日期显示无日程", view.day_panel.row_texts() == [])
 
     view.close()
     context.close()

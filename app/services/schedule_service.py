@@ -189,13 +189,31 @@ class ScheduleService:
         for row in rows:
             base = self._to_view(row)
             exceptions = self._exceptions(row["id"])
+            generated_keys = set()
             for occur in self._occurrence_dates(row, range_start_date, range_end_date):
                 key = occur.strftime("%Y-%m-%d")
+                generated_keys.add(key)
                 exception = exceptions.get(key)
                 if exception and exception["action"] == "delete":
                     continue
                 patch = exception["patch"] if exception else {}
                 final_date = parse_date(patch.get("occur_date") or key)
+                if final_date is None or not (
+                    range_start_date <= final_date <= range_end_date
+                ):
+                    continue
+                if (base.id, final_date) in seen:
+                    continue
+                seen.add((base.id, final_date))
+                results.append(
+                    self._occurrence_view(base, final_date, patch)
+                )
+            # 原出现日在区间外、但"仅本次"改期落入区间内的例外，也需呈现与提醒
+            for key, exception in exceptions.items():
+                if key in generated_keys or exception["action"] != "modify":
+                    continue
+                patch = exception["patch"]
+                final_date = parse_date(patch.get("occur_date") or "")
                 if final_date is None or not (
                     range_start_date <= final_date <= range_end_date
                 ):

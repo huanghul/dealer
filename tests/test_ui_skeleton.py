@@ -1,6 +1,6 @@
 """界面骨架测试（T-01 仅校验外壳可构造）。"""
 
-from PyQt5.QtWidgets import QAction
+from PyQt5.QtWidgets import QAction, QApplication
 
 from app.bootstrap import bootstrap
 from app.ui.main_window import WINDOW_TITLE, MainWindow
@@ -38,7 +38,24 @@ def test_main_window_constructs_with_expected_shell(qapp, isolated_data_dir, tmp
             assert str(isolated_data_dir) in window.statusBar().currentMessage()
             assert window.centralWidget() is not None
             menu_titles = [action.text() for action in window.menuBar().actions()]
-            assert any("文件" in title for title in menu_titles)
+            assert any("日程" in title for title in menu_titles)
+            assert not any("文件" in title for title in menu_titles)
+        finally:
+            window.close()
+    finally:
+        context.close()
+
+
+def test_window_default_size_fits_screen(qapp, isolated_data_dir, tmp_path):
+    context = bootstrap(tmp_path / "config.local.json")
+    try:
+        window = MainWindow(context)
+        try:
+            area = QApplication.primaryScreen().availableGeometry()
+            assert window.width() <= area.width()
+            assert window.height() <= area.height()
+            assert window.width() >= min(900, area.width())
+            assert window.height() >= min(600, area.height())
         finally:
             window.close()
     finally:

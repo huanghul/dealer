@@ -27,6 +27,8 @@ from app.services.llm_client import (
     LLMClient,
     LLMConfig,
 )
+from app.ui.color_swatch import ColorSwatch
+from app.ui.worker import run_async
 
 
 class ColorSettingsTab(QWidget):
@@ -54,18 +56,11 @@ class ColorSettingsTab(QWidget):
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(8)
         grid.addWidget(QLabel("颜色"), 0, 0)
-        grid.addWidget(QLabel("色值"), 0, 1)
-        grid.addWidget(QLabel("含义"), 0, 2)
+        grid.addWidget(QLabel("含义"), 0, 1)
 
         for row, color in enumerate(self._service.list_colors(), start=1):
-            swatch = QLabel()
+            swatch = ColorSwatch(color.hex_value, diameter=18)
             swatch.setObjectName("colorSwatch%d" % color.id)
-            swatch.setFixedSize(22, 22)
-            swatch.setStyleSheet(
-                "background-color: %s; border: 1px solid #9e9e9e; border-radius: 3px;"
-                % color.hex_value
-            )
-            hex_label = QLabel(color.hex_value)
             editor = QLineEdit()
             editor.setObjectName("meaningEdit%d" % color.id)
             editor.setMaxLength(MAX_MEANING_LENGTH)
@@ -75,10 +70,9 @@ class ColorSettingsTab(QWidget):
             self._editors[color.id] = editor
 
             grid.addWidget(swatch, row, 0)
-            grid.addWidget(hex_label, row, 1)
-            grid.addWidget(editor, row, 2)
+            grid.addWidget(editor, row, 1)
 
-        grid.setColumnStretch(2, 1)
+        grid.setColumnStretch(1, 1)
         layout.addLayout(grid)
 
         footer = QHBoxLayout()
@@ -95,7 +89,9 @@ class ColorSettingsTab(QWidget):
     def reload(self):
         for color in self._service.list_colors():
             self._editors[color.id].setText(color.meaning)
-            self._swatches[color.id].setToolTip(color.tooltip)
+            self._swatches[color.id].setToolTip(
+                "%s · %s" % (color.hex_value, color.tooltip)
+            )
 
     def save(self):
         meanings = {cid: editor.text() for cid, editor in self._editors.items()}
@@ -164,7 +160,7 @@ class LLMSettingsTab(QWidget):
         self.status_label.setWordWrap(True)
         self.test_button = QPushButton("测试连接")
         self.test_button.setObjectName("testLlmButton")
-        self.test_button.clicked.connect(self.test_connection)
+        self.test_button.clicked.connect(self.test_connection_async)
         self.save_button = QPushButton("保存")
         self.save_button.setObjectName("saveLlmButton")
         self.save_button.clicked.connect(self.save)
@@ -215,17 +211,44 @@ class LLMSettingsTab(QWidget):
         return True
 
     def test_connection(self):
+        """同步测试：供测试与无等待场景使用；界面按钮走 test_connection_async。"""
         config = self.build_config()
         error = self.validate(config)
         if error:
             self.status_label.setText("连接失败：%s" % error)
             return None
         result = self.client_factory(config).test_connection()
+        self._apply_test_result(result)
+        return result
+
+    def test_connection_async(self):
+        """按钮入口：网络请求放后台线程，避免冻结界面。"""
+        config = self.build_config()
+        error = self.validate(config)
+        if error:
+            self.status_label.setText("连接失败：%s" % error)
+            return None
+        self.test_button.setEnabled(False)
+        self.status_label.setText("正在测试连接（最长 %d 秒）……" % config.timeout)
+        self._test_signals = run_async(
+            self,
+            lambda: self.client_factory(config).test_connection(),
+            self._on_test_done,
+        )
+        return None
+
+    def _on_test_done(self, result):
+        self.test_button.setEnabled(True)
+        if isinstance(result, Exception):
+            self.status_label.setText("连接失败：%s" % result)
+            return
+        self._apply_test_result(result)
+
+    def _apply_test_result(self, result):
         if result.ok:
             self.status_label.setText("连接成功：%s" % result.value)
         else:
             self.status_label.setText("连接失败：%s" % result.message)
-        return result
 
 
 class TemplateSettingsTab(QWidget):
@@ -319,7 +342,8 @@ class BackupSettingsTab(QWidget):
     def _build(self):
         layout = QVBoxLayout(self)
         tip = QLabel(
-            "备份内容：数据库、上传文件、台账与外部配置（含密钥，请妥善保管）。"
+            "备份内容：数据库、上传文件、台账与脱敏后的外部配置"
+            "（api_key 等敏感字段不会打入备份）。"
             "每日首次启动自动备份一次，最多保留最近 %d 份。" % KEEP_BACKUPS
         )
         tip.setWordWrap(True)
